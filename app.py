@@ -170,6 +170,10 @@ from src.dental_detection.result_items import (
     model_result_name,
     model_result_path,
 )
+from src.dental_detection.detection_review import (
+    apply_review, prepare_review, review_history_lines, review_label, review_metadata, review_report_lines, review_token,
+)
+from src.dental_detection.ui_review_page import build_review_page
 from src.dental_detection.text_utils import json_safe_value, text_value
 from src.dental_detection.ui_assets import (
     load_root_shell_head,
@@ -212,6 +216,7 @@ from src.dental_detection.ui_event_bindings import (
     bind_export_and_record_events,
     bind_model_and_storage_events,
     bind_workspace_events,
+    bind_review_events,
     event_binding_source,
 )
 from src.dental_detection.ui_settings_page import SettingsPageData, build_settings_page
@@ -317,7 +322,7 @@ def _prepare_batch_item_view(item: dict[str, Any]) -> dict[str, Any]:
 
 def _batch_item_view(item: dict[str, Any]) -> dict[str, Any]:
     cached = item.get("view_cache")
-    if isinstance(cached, dict):
+    if isinstance(cached, dict) and all(key in cached for key in ("comparison_section", "comparison_view", "visible_class_filter")):
         return cached
     cached = _prepare_batch_item_view(item)
     item["view_cache"] = cached
@@ -418,7 +423,7 @@ def _detect_model_path(model_name: str, model_path: str | Path, image, use_clahe
     except Exception as exc:
         raise _friendly_gr_error(exc, "推理失败") from exc
     records = _records_from_detections(detections, model_input.size)
-    return {
+    return prepare_review({
         "model": model_name,
         "original": original,
         "model_input": model_input,
@@ -428,7 +433,7 @@ def _detect_model_path(model_name: str, model_path: str | Path, image, use_clahe
         "table": _table_from_records(records),
         "class_names": _class_name_mapping(names),
         "model_path": str(Path(model_path).resolve()),
-    }
+    })
 
 
 def _share_source_images(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1247,6 +1252,7 @@ def _model_result_records(item: dict[str, Any]) -> list[dict[str, Any]]:
                 "model_path": text_value(model_result_path(result)),
                 "detection_count": len(detections),
                 "detections": detections,
+                **review_metadata(result),
             }
         )
     return rows
@@ -1420,6 +1426,7 @@ def export_batch_results(batch_state: list[dict[str, Any]], storage_dir: str):
                         "model": model_name,
                         "model_path": model_result_path(model_result),
                         "detections": detections,
+                        **review_metadata(model_result),
                         "image_files": model_image_files,
                     }
                 )
@@ -1663,6 +1670,7 @@ def export_single_report(batch_state: list[dict[str, Any]], selected_name: str, 
                     "model": model,
                     "model_path": model_result_path(model_result),
                     "detections": model_detections,
+                    **review_metadata(model_result),
                     "image_files": model_image_files,
                 }
             )
@@ -1746,7 +1754,13 @@ def export_single_report(batch_state: list[dict[str, Any]], selected_name: str, 
   <h2>分模型结果图</h2>
   {_model_result_images_html(model_items)}
   <h2>检测框</h2>
+  <h3>结果复核</h3>
+  <pre>{_html_escape(chr(10).join(review_report_lines(all_results)))}</pre>
   {_model_detections_html(all_results)}
+  <h3>模型原始检测框（只读）</h3>
+  {_model_detections_html([{**row, 'detections': prepare_review(row)['raw_detections']} for row in all_results])}
+  <h3>复核修改记录</h3>
+  <pre>{_html_escape(chr(10).join(line for row in all_results for line in review_history_lines(row)))}</pre>
   <h2>辅助建议</h2>
   <pre>{_html_escape(advice)}</pre>
   <h2>参数摘要</h2>
@@ -1815,6 +1829,7 @@ def export_word_report(batch_state: list[dict[str, Any]], selected_name: str, st
                 "model": model_result_name(model_result),
                 "model_path": model_result_path(model_result),
                 "detections": _clean_detection_records(model_result_detections(model_result)),
+                **review_metadata(model_result),
                 "annotated": _report_annotated_image(model_result),
             }
             for model_result in _item_results(item)
@@ -2147,6 +2162,7 @@ def reopen_case_to_workbench(
     item.pop("_previews", None)
     item.pop("_source_previews", None)
     for result in item["all_results"]:
+        result.update(prepare_review(result))
         result["table"] = _table_from_records(result["detections"])
     view = _batch_item_view(item)
     result = item["result"]
@@ -3016,6 +3032,169 @@ def select_batch_item(name: str, batch_state: list[dict[str, Any]], show_summary
         gr.update(visible=bool(word_path)),
         gr.update(visible=bool(zip_path)),
     )
+
+
+def select_review_image(name, batch_state, show_summary):
+    selection_keys = (*COMMON_OUTPUT_KEYS[:13], "chatbot", "chat_state", "chat_export_file", "chat_export_path",
+                      "word_report_file", "word_report_path", "word_export_button", "zip_report_file", "zip_report_path",
+                      "zip_export_button", "save_case_button", "report_export_menu_button", "report_export_status",
+                      "word_open_button", "zip_open_button")
+    values = {key: gr.update() for key in COMMON_OUTPUT_KEYS}
+    values.update(zip(selection_keys, select_batch_item(name, batch_state, show_summary)))
+    values["batch_select"] = gr.update(value=name)
+    return common_output_values(values)
+
+
+def clear_review_conversation(feedback, count):
+    if feedback == "没有新的修改。":
+        return tuple(gr.update() for _ in range(3 + count))
+    return ("", "", "", *[gr.update(value="", visible=False) for _ in range(count)])
+
+
+def refresh_review_page(batch_state, selected_name, model_index, box_id, patient_id):
+    empty_select = gr.update(choices=[], value=None, interactive=False)
+    if not batch_state or not any(row.get("patient_id") == patient_id for row in batch_state):
+        return ('<div class="review-empty">暂无活动检测结果</div>', empty_select, empty_select, empty_select,
+                gr.update(value=None, interactive=False), gr.update(value=True, interactive=False), None,
+                '<div class="review-empty">暂无检测明细</div>', "暂无修改记录", "",
+                gr.update(interactive=False), gr.update(interactive=False), gr.update(interactive=False), "复核影像")
+    item = _current_item(batch_state, selected_name)
+    if item.get("patient_id") != patient_id:
+        raise gr.Error("当前结果不属于当前患者，请重新选择影像。")
+    models = _item_results(item)
+    try:
+        index = int(model_index or 0)
+    except (ValueError, TypeError):
+        index = 0
+    index = index if 0 <= index < len(models) else 0
+    result = prepare_review(models[index])
+    decisions = result["review_decisions"]
+    box_id = box_id if box_id in decisions else next(iter(decisions), None)
+    decision = decisions.get(box_id, {})
+    model_choices = []
+    for i, row in enumerate(models):
+        label = model_result_name(row)
+        path = model_result_path(row)
+        if path:
+            label = next((name for name, entry in MODEL_REGISTRY.items()
+                          if Path(path).resolve() == entry["path"].resolve()), label)
+        model_choices.append((label, str(i)))
+    choices = []
+    table_rows = []
+    for number, raw in enumerate(result["raw_detections"], 1):
+        key = f"box-{number}"
+        row = _clean_detection_records([raw])[0]
+        current = decisions[key]
+        current_row = _clean_detection_records([{**raw, "class": current["class"]}])[0]
+        state = "已排除" if not current["included"] else "已改类别" if row["中文名称"] != current_row["中文名称"] else "保留"
+        choices.append((f"#{number:02d} · {current_row['中文名称']} · {state}", key))
+        row_class = ' class="is-selected"' if box_id == key else ' class="is-excluded"' if not current["included"] else ""
+        table_rows.append(f'<tr{row_class}>' + "".join(f"<td>{_html_escape(value)}</td>" for value in
+                          (f"#{number:02d}", row["中文名称"], current_row["中文名称"], row["confidence"], state,
+                           f"{row['x1']}, {row['y1']} — {row['x2']}, {row['y2']}")) + "</tr>")
+    image = _first_present(result.get("full_annotated"), result.get("annotated"))
+    if image is not None and box_id:
+        from PIL import ImageDraw
+        from src.dental_detection.visualization import as_rgb_image
+
+        image = as_rgb_image(image).copy()
+        raw = result["raw_detections"][int(box_id.split("-")[-1]) - 1]
+        try:
+            bounds = [float(raw[key]) for key in ("x1", "y1", "x2", "y2")]
+        except (KeyError, ValueError, TypeError):
+            bounds = []
+        if bounds and all(math.isfinite(value) for value in bounds) and bounds[2] > bounds[0] and bounds[3] > bounds[1]:
+            ImageDraw.Draw(image).rectangle(bounds, outline=(255, 212, 70), width=max(3, image.width // 400))
+    metadata = [("当前影像", _item_display_name(item)), ("复核状态", review_label(result)),
+                ("模型原始 / 当前", f"{len(result['raw_detections'])} / {len(result['detections'])} 框"),
+                ("修改时间", result["review_updated_at"].replace("T", " ").split(".")[0] or "未修改")]
+    status = '<dl class="review-datagrid">' + "".join(f"<div><dt>{label}</dt><dd>{_html_escape(value)}</dd></div>" for label, value in metadata) + "</dl>"
+    table = '<h3 class="review-detail-title">原始与复核结果</h3><div class="review-table-wrap"><table class="review-table"><thead><tr>'
+    table += "".join(f"<th>{label}</th>" for label in ("检测框", "模型原始类别", "当前类别", "模型置信度", "处理", "坐标"))
+    table += '</tr></thead><tbody>' + ("".join(table_rows) or '<tr><td colspan="6">模型未检出目标框</td></tr>') + '</tbody></table></div>'
+    history = '<ol class="review-history">' + "".join(
+        f"<li>{_html_escape(line)}</li>" for line in review_history_lines(result)) + '</ol>' if result["review_history"] else "暂无修改记录"
+    return (status, gr.update(choices=[_item_display_name(row) for row in batch_state], value=_item_display_name(item), interactive=True),
+            gr.update(choices=model_choices, value=str(index), interactive=True),
+            gr.update(choices=choices, value=box_id, interactive=bool(choices)),
+            gr.update(value=decision.get("class"), interactive=bool(choices)),
+            gr.update(value=decision.get("included", True), interactive=bool(choices)), image, table, history,
+            review_token(item, models[index], index), gr.update(interactive=bool(choices)),
+            gr.update(interactive=True), gr.update(interactive=True),
+            '<div class="review-image-title">复核影像' + (f" · 当前框 #{int(box_id.split('-')[-1]):02d} · {'保留' if decision.get('included') else '已排除'}" if box_id else "") + '</div>')
+
+
+def _apply_detection_review(action, batch_state, selected_name, model_index, box_id, patient_id, token, category, included, show_summary):
+    item = _current_item(batch_state, selected_name)
+    if item.get("patient_id") != patient_id:
+        raise gr.Error("患者已切换，请重新打开对应检测结果。")
+    models = _item_results(item)
+    try:
+        index = int(model_index)
+        if index < 0 or index >= len(models) or token != review_token(item, models[index], index):
+            raise ValueError("结果已更新，请等待页面刷新后再操作。")
+        reviewed = apply_review(models[index], action, box_id, category, included)
+    except (ValueError, TypeError) as exc:
+        raise gr.Error(str(exc)) from exc
+    if reviewed["review_revision"] == models[index].get("review_revision", 0):
+        return (*[gr.update() for _ in COMMON_OUTPUT_KEYS], gr.update(value="没有新的修改。", visible=True))
+    base = _first_present(reviewed.get("model_input"), reviewed.get("original"))
+    if base is None:
+        raise gr.Error("当前结果缺少影像，无法进行复核。")
+    reviewed["annotated"] = draw_detections_with_filter(base, reviewed["detections"])
+    reviewed["full_annotated"] = reviewed["annotated"]
+    reviewed["table"] = _table_from_records(reviewed["detections"])
+    reviewed.pop("_visible_detections", None)
+    models = list(models)
+    models[index] = reviewed
+    updated = dict(item, result=models[0], all_results=models)
+    for key in ("view_cache", "report_path", "word_report_path", "zip_report_path", "report_asset_ids"):
+        updated.pop(key, None)
+    summary = dict(item.get("summary") or {})
+    prior = list(summary.get("模型结果") or [])
+    summary["模型结果"] = [
+        {**(prior[i] if i < len(prior) else {}), "模型": model_result_name(row),
+         "检测数量": len(model_result_detections(row) or []), "原始检测数量": len(prepare_review(row)["raw_detections"]),
+         "复核状态": review_label(row)} for i, row in enumerate(models)
+    ]
+    updated["summary"] = summary
+    updated["advice"] = ("【结果复核状态】\n" + "\n".join(review_report_lines(models))
+                         + "\n置信度为模型原始分数，人工改类不产生新类别的模型置信度。\n\n"
+                         + default_advice(_advice_detections(models)))
+    updated["suggestion_type"] = "default"
+    new_state = [updated if row is item else row for row in batch_state]
+    primary = models[0]
+    view = _batch_item_view(updated)
+    chat_history = _conversation_from_advice(updated["advice"])
+    values = dict(zip(COMMON_OUTPUT_KEYS, clear_outputs_with_quality(None)))
+    values.update(original=primary["original"], model_input=primary["model_input"], result=primary["annotated"],
+                  comparison_section=view["comparison_section"], comparison_view=view["comparison_view"],
+                  visible_class_filter=view["visible_class_filter"], detection_table=primary["table"],
+                  advice=updated["advice"], quality=updated.get("quality_text", ""),
+                  summary=gr.update(value=summary, visible=show_summary), batch_state=new_state,
+                  batch_select=gr.update(choices=[_item_display_name(row) for row in new_state], value=_item_display_name(updated)),
+                  chatbot=chat_history, chat_state=chat_history,
+                  download_result_button=gr.update(interactive=True), word_export_button=gr.update(interactive=True),
+                  zip_export_button=gr.update(interactive=True), save_case_button=gr.update(value="保存病例", interactive=True),
+                  report_export_menu_button=gr.update(value="导出", interactive=True),
+                  report_export_status="复核结果已更新，请重新生成报告并保存病例。")
+    if len(new_state) > 1 or _item_display_name(updated) != str(updated.get("name") or updated.get("image_name") or ""):
+        values.update(batch_overview=batch_overview_html(build_batch_summary(new_state, new_state[0].get("batch_errors", []))),
+                      batch_export_button=gr.update(interactive=True), batch_word_button=gr.update(interactive=True))
+    message = {"edit": "修改已应用。", "confirm": "该模型当前全部结果已确认。", "restore": "已恢复模型原始结果。"}[action]
+    return (*common_output_values(values), gr.update(value=message + " 请保存病例以保留本次复核。", visible=True))
+
+
+def edit_detection_review(*args):
+    return _apply_detection_review("edit", *args)
+
+
+def confirm_detection_review(*args):
+    return _apply_detection_review("confirm", *args)
+
+
+def restore_detection_review(*args):
+    return _apply_detection_review("restore", *args)
 
 
 def update_detection_visibility(visible_classes: list[str], selected_name: str, batch_state: list[dict[str, Any]]):
@@ -4092,6 +4271,8 @@ def build_app() -> gr.Blocks:
                         magnifier_enabled=saved.magnifier_enabled,
                     )
                 )
+            with gr.Tab("结果复核", id="review") as review_tab:
+                review = build_review_page()
             with gr.Tab("AI 问答") as ai_tab:
                 ai_chat = build_ai_chat_page(AiChatPageData(saved=saved))
                 ai_runtime_status = ai_chat.runtime_status
@@ -4453,6 +4634,7 @@ def build_app() -> gr.Blocks:
         bind_chat_events(event_context, handlers)
         bind_model_and_storage_events(event_context, handlers)
         bind_export_and_record_events(event_context, handlers)
+        bind_review_events(event_context, handlers)
 
     return demo
 

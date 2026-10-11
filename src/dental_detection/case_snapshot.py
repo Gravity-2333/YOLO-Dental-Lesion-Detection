@@ -18,6 +18,7 @@ from .text_utils import json_safe_value
 from .settings_store import case_dir
 from .visualization import as_rgb_image
 from .workspace_store import WorkspaceError, normalize_storage_key
+from .detection_review import REVIEW_FIELDS, review_metadata
 
 CASE_FORMAT_VERSION = 2
 LEGACY_CASE_MESSAGE = "该旧病例未保存影像，无法完整恢复"
@@ -129,9 +130,7 @@ def save_case_snapshot(
                 "class_names": result.get("class_names", {}),
                 "original_asset": original, "model_input_asset": model_input,
                 "annotated_asset": annotation_key,
-                "raw_detections": result.get("raw_detections", raw),
-                "reviewed_detections": result.get("reviewed_detections", raw),
-                "review_status": result.get("review_status", "unreviewed"),
+                **review_metadata(result),
             })
         snapshot = json_safe_value({
             **payload, "case_format_version": CASE_FORMAT_VERSION,
@@ -279,14 +278,18 @@ def reusable_case_snapshot(
     fields = ("summary", "quality_text", "quality_level", "suggestion", "suggestion_type")
     if any(existing.get(field) != json_safe_value(payload.get(field)) for field in fields):
         return False
-    model_fields = ("model", "model_path", "detections")
+    model_fields = ("model", "model_path", "detections", *REVIEW_FIELDS)
     saved_results = existing.get("model_results")
     current_results = payload.get("model_results")
     for models in (saved_results, current_results):
         if not isinstance(models, list) or not models or not all(isinstance(model, dict) for model in models):
             return False
-    saved_models = [{key: model.get(key) for key in model_fields} for model in saved_results]
-    current_models = [{key: model.get(key) for key in model_fields} for model in current_results]
+    def model_signature(model):
+        normalized = {**model, **review_metadata(model)}
+        return {key: normalized.get(key) for key in model_fields}
+
+    saved_models = [model_signature(model) for model in saved_results]
+    current_models = [model_signature(model) for model in current_results]
     if saved_models != json_safe_value(current_models):
         return False
     root = ensure_personal_workspace(storage_dir).store.root.resolve()

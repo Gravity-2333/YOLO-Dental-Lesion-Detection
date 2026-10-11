@@ -398,6 +398,9 @@ def bind_workspace_events(c: SimpleNamespace, h: ModuleType) -> None:
     inference_events = [single_detection_event, batch_detection_event]
     gr.on(
         triggers=[
+            c.review.apply.click,
+            c.review.confirm.click,
+            c.review.restore.click,
             image.input,
             batch_files.upload,
             batch_files.clear,

@@ -251,7 +251,7 @@ def build_workbench_page(data: WorkbenchPageData) -> WorkbenchComponents:
             with gr.Group(elem_classes=["image-grid", "clinical-viewer"]):
                 with gr.Tabs(elem_classes=["result-view-tabs"]):
                     with gr.Tab("检测结果"):
-                        gr.HTML('<div class="image-title">AI 检测结果</div>')
+                        gr.HTML('<div class="image-title">当前检测结果</div>')
                         with gr.Group(elem_classes=["result-image-stage"]):
                             gr.HTML(
                                 (

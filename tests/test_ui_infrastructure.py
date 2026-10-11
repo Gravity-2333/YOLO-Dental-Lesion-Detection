@@ -2148,7 +2148,7 @@ class UiContentTests(unittest.TestCase):
                 self.assertIn("concurrency_id=RESULT_VIEW_CONCURRENCY_ID", event_source)
                 self.assertIn('trigger_mode="always_last"', event_source)
                 self.assertIn('show_progress="minimal"', event_source)
-        self.assertEqual(source.count("concurrency_id=RESULT_VIEW_CONCURRENCY_ID"), 2)
+        self.assertEqual(source.count("concurrency_id=RESULT_VIEW_CONCURRENCY_ID"), 5)
 
     def test_patient_view_refreshes_share_one_latest_request_queue(self) -> None:
         source = app.ui_event_binding_source()

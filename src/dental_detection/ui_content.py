@@ -112,6 +112,7 @@ APP_HEADER_HTML = """
         <ul class="app-primary-nav-list">
           <li><button type="button" class="app-nav-link" data-app-target="首页">首页</button></li>
           <li><button type="button" class="app-nav-link" data-app-target="检测工作台">检测工作台</button></li>
+          <li><button type="button" class="app-nav-link" data-app-target="结果复核">结果复核</button></li>
           <li><button type="button" class="app-nav-link" data-app-target="AI 问答">AI 问答</button></li>
           <li><button type="button" class="app-nav-link" data-app-target="病例记录">病例记录</button></li>
           <li><button type="button" class="app-nav-link" data-app-target="检测历史">检测历史</button></li>

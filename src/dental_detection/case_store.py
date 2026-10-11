@@ -305,9 +305,14 @@ def export_case_report(
     document.add_heading("牙齿病变区域辅助识别病例记录", level=0)
     document.add_paragraph(SAFETY_NOTICE)
     document.add_paragraph(
-        "本病例留存原始影像、模型输入和检测标注，影像完整性校验通过。模型结果未经人工复核。"
+        "本病例留存原始影像、模型输入和检测标注，影像完整性校验通过。"
         if snapshot else "该旧病例仅保存检测摘要、检测框和辅助建议，未保存影像，无法完整恢复。"
     )
+    from .detection_review import review_report_lines
+    from .reporting import _add_raw_review_appendix
+
+    for line in review_report_lines(data.get("model_results") or []):
+        document.add_paragraph(line)
     document.add_paragraph(f"保存时间：{data.get('created_at', '-')}")
     document.add_paragraph(f"病例编号：{data.get('case_id', '未填写')}")
     image_name = text_value(data.get("image_name"), "-")
@@ -383,5 +388,6 @@ def export_case_report(
     for line in legend_markdown().splitlines():
         document.add_paragraph(line)
 
+    _add_raw_review_appendix(document, data.get("model_results") or [])
     document.save(output_path)
     return output_path

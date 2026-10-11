@@ -285,6 +285,10 @@ def bind_chat_events(c: SimpleNamespace, h: ModuleType) -> None:
     )
     gr.on(
         triggers=[
+            c.review.apply.click,
+            c.review.confirm.click,
+            c.review.restore.click,
+            c.review.image_select.input,
             patient_select.input,
             case_patient_select.input,
             history_patient_select.input,

@@ -12,6 +12,7 @@ from .model_info import legend_markdown
 from .result_levels import REGION_NOTICE, enrich_detection_row, has_detection_payload, iter_detection_items, parse_confidence
 from .result_items import item_model_results, iter_model_result_items, model_result_detections, model_result_name, model_result_path
 from .visualization import save_png_image
+from .detection_review import prepare_review, review_history_lines, review_report_lines
 
 
 @dataclass
@@ -92,6 +93,10 @@ def export_single_docx_report(data: SingleReportData, output_dir: Path) -> Path:
     model_names = [item["model"] for item in model_groups if item.get("model")]
     document.add_paragraph(f"使用模型：{'、'.join(dict.fromkeys(model_names)) if model_names else data.model_name}")
     document.add_paragraph("报告类型：单张影像检测报告")
+    document.add_heading("结果复核状态", level=1)
+    for line in review_report_lines(data.model_results or [{"model": data.model_name, "detections": data.detections}]):
+        document.add_paragraph(line)
+    document.add_paragraph("下方检测明细采用当前结果；置信度为模型原始分数，人工改类不产生新类别的模型置信度。")
 
     document.add_heading("一、影像与检测结果", level=1)
     with TemporaryDirectory() as temp_dir:
@@ -188,12 +193,23 @@ def export_single_docx_report(data: SingleReportData, output_dir: Path) -> Path:
     document.add_paragraph(f"运行设备：{_summary_value(data.summary, '运行设备')}")
     document.add_paragraph(f"模型名称：{'、'.join(dict.fromkeys(model_names)) if model_names else data.model_name}")
 
+    _add_raw_review_appendix(document, data.model_results or [{"model": data.model_name, "detections": data.detections}])
     document.save(output_path)
     return output_path
 
 
 def _safe_name(name: str) -> str:
     return "".join(ch if ch.isalnum() or ch in "._- " else "_" for ch in str(name or "image")).strip() or "image"
+
+
+def _add_raw_review_appendix(document, results: list[dict[str, Any]]) -> None:
+    document.add_heading("模型原始结果与复核记录", level=1)
+    for result in results:
+        prepared = prepare_review(result)
+        document.add_paragraph(model_result_name(result))
+        _add_detection_table(document, prepared["raw_detections"])
+        for line in review_history_lines(prepared):
+            document.add_paragraph(line)
 
 
 def _item_results(item: dict[str, Any]) -> list[dict[str, Any]]:
@@ -375,6 +391,8 @@ def export_batch_docx_report(
             if display_name != str(name):
                 document.add_paragraph(f"原始文件名：{name}")
             document.add_paragraph(f"使用模型：{_model_name(item)}")
+            for line in review_report_lines(item_results):
+                document.add_paragraph(line)
             document.add_paragraph(f"检测框数量：{len(enriched)}")
             document.add_paragraph(f"涉及类别：{'、'.join(classes) if classes else '无'}")
             document.add_paragraph(f"最高置信度：{max(confidences):.4f}" if confidences else "最高置信度：无")
@@ -411,6 +429,7 @@ def export_batch_docx_report(
             if advice:
                 document.add_paragraph("辅助建议：")
                 _add_paragraphs(document, advice)
+            _add_raw_review_appendix(document, item_results)
 
     document.add_heading("五、失败图片列表", level=1)
     failed = summary.get("失败图片") or []

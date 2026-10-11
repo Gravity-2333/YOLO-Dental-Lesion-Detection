@@ -8,6 +8,7 @@ from .ai_defaults import SAFETY_NOTICE
 from .result_items import iter_model_result_items, model_result_detections, model_result_name, model_result_path
 from .result_levels import enrich_detection_row, has_detection_payload, iter_detection_items
 from .text_utils import text_value
+from .detection_review import review_label
 
 
 def _clean_detection_records(detections: Any) -> list[dict[str, Any]]:
@@ -316,7 +317,8 @@ def _model_summary_html(model_results: Any) -> str:
         rows.append(
             '<div class="record-model-row">'
             f'<span class="record-model-index">{index:02d}</span>'
-            f'<strong title="{escape(model, quote=True)}">{escape(model)}</strong><span>{len(detections)} 个检测框</span>'
+            f'<strong title="{escape(model, quote=True)}">{escape(model)}</strong><span class="record-model-count">{len(detections)} 个检测框</span>'
+            f'<span class="record-model-review">{_html_text(review_label(item))}</span>'
             "</div>"
         )
     return (
@@ -324,6 +326,15 @@ def _model_summary_html(model_results: Any) -> str:
         '<div><span>MODEL REVIEW</span><h4>模型结果</h4></div></div>'
         f'<div class="record-model-list">{"".join(rows)}</div></section>'
     )
+
+
+def _case_review_label(model_results: Any) -> str:
+    labels = list(dict.fromkeys(review_label(item) for item in iter_model_result_items(model_results)))
+    if not labels:
+        return "未经人工复核"
+    if len(labels) == 1:
+        return labels[0]
+    return "部分模型已复核" if "未经人工复核" in labels else "各模型已人工复核"
 
 
 def _detection_table_html(detections: list[dict[str, Any]]) -> str:
@@ -425,7 +436,8 @@ def case_record_detail_html(data: dict[str, Any] | None) -> str:
         + (
             '<section class="record-detail-section case-parameters"><div class="record-section-heading">'
             '<div><span>ACQUISITION</span><h4>检测参数与影像质量</h4></div>'
-            '<span class="record-status record-status-low">未经人工复核</span></div>'
+            '<span class="record-status record-status-low">'
+            + _html_text(_case_review_label(data.get("model_results"))) + '</span></div>'
             + _record_meta_html([
                 ("置信度阈值", data["parameters"].get("conf")),
                 ("IoU 阈值", data["parameters"].get("iou")),

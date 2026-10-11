@@ -7,6 +7,7 @@ from typing import Any
 from .result_items import item_model_results, model_result_detections, model_result_name
 from .result_levels import enrich_detection_row, has_detection_payload, iter_detection_items
 from .text_utils import json_safe_value
+from .detection_review import review_label
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +76,8 @@ def build_detection_text_context(
             {
                 "模型": model_result_name(result),
                 "检测数量": len(rows),
+                "复核状态": review_label(result),
+                "置信度说明": "置信度始终是模型原始分数；人工改类不产生新类别的模型分数。",
                 "检测框": rows,
             }
         )

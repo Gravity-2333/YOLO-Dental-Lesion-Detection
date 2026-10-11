@@ -1,0 +1,43 @@
+/* Layout adapted from AdminLTE _app-wrapper.scss and Tabler _datagrid.scss (MIT).
+   See THIRD_PARTY_NOTICES.md. */
+.review-workspace { gap: 18px !important; }
+.review-heading { display: grid !important; grid-template-columns: minmax(0, 1fr) auto; align-items: center !important; border-bottom: 1px solid var(--card-border); padding-bottom: 14px; }
+.review-heading > * { min-width: 0 !important; }
+.review-heading header span { color: var(--text-muted); font-size: 11px; }
+.review-heading h2 { color: var(--text-main); font-size: 22px; margin: 4px 0 0; }
+.review-heading > .html-container { flex: 1 !important; }
+.review-heading > button { flex: 0 0 auto !important; width: auto !important; }
+.review-layout { display: grid !important; grid-template-columns: 260px minmax(0, 1fr); gap: 24px !important; align-content: stretch; align-items: start; }
+.review-layout > * { min-width: 0 !important; }
+.review-controls { gap: 14px !important; border-right: 1px solid var(--card-border); padding-right: 22px; }
+.review-controls .form, .review-controls .block { background: transparent !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; }
+.review-controls .form { gap: 14px !important; }
+.review-controls button { min-height: 40px; white-space: normal !important; }
+.review-feedback textarea { font-size: 12px !important; color: var(--text-muted) !important; }
+.review-datagrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--card-border); }
+.review-datagrid dt { font-size: 12px; color: var(--text-muted); }
+.review-datagrid dd { margin: 5px 0 0; font-size: 15px; color: var(--text-main); overflow-wrap: anywhere; }
+.review-empty { color: var(--text-muted); padding: 18px 0; }
+.review-viewer { gap: 16px !important; }
+.review-image-title { font-size: 13px; color: var(--text-muted); padding: 0; }
+.review-image { border: 1px solid var(--card-border) !important; border-radius: 6px !important; }
+.review-table-wrap { overflow-x: auto; max-width: 100%; }
+.review-table { border-collapse: collapse; width: 100%; font-size: 13px; color: var(--text-main); }
+.review-table th, .review-table td { padding: 10px 8px; text-align: left; border: 0 !important; border-bottom: 1px solid var(--soft-border) !important; white-space: nowrap; }
+.review-table th { background: transparent !important; }
+.review-table th { color: var(--text-muted); font-weight: 500; }
+.review-table .is-selected { background: #edf6f3; }
+.review-table .is-excluded { color: #95604b; }
+.review-detail-title { margin: 18px 0 6px; font-size: 15px; font-weight: 600; }
+.review-history { padding-left: 22px; font-size: 13px; color: var(--text-muted); line-height: 1.8; overflow-wrap: anywhere; }
+.case-parameters .record-section-heading { flex-wrap: wrap; row-gap: 8px; }
+.case-parameters .record-status { white-space: normal; max-width: 100%; }
+.record-model-row .record-model-review { grid-column: 2 / -1; white-space: normal; overflow-wrap: anywhere; color: var(--text-muted); font-size: 12px; }
+@media (max-width: 760px) {
+  .record-model-row > .record-model-count { grid-column: 2 / -1; }
+  .review-layout { grid-template-columns: minmax(0, 1fr); gap: 18px !important; padding-inline: 12px; }
+  .review-controls { border-right: 0; padding-right: 0; }
+  .review-image { height: 280px !important; min-height: 240px !important; }
+  .review-heading h2 { font-size: 20px; }
+  .review-datagrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
