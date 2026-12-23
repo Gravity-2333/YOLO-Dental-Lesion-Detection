@@ -11,6 +11,7 @@ import gradio as gr
 
 from .error_messages import friendly_error_message
 from .settings_store import APP_HOME, ensure_app_dirs
+from .workspace_store import LegacyWorkspaceIncompatible, WorkspaceStore
 
 
 DOWNLOAD_CACHE_ROOT = APP_HOME / "download_cache"
@@ -62,7 +63,10 @@ def remember_allowed_file_root(path: str | Path | None) -> None:
 
 def ensure_storage_root(storage_dir: str | None, context: str = "存储目录不可用") -> Path:
     try:
+        WorkspaceStore(storage_dir).require_legacy_schema()
         root = ensure_app_dirs(storage_dir)
+    except LegacyWorkspaceIncompatible as exc:
+        raise gr.Error(str(exc)) from exc
     except (OSError, RuntimeError, ValueError, TypeError) as exc:
         raise gr.Error(friendly_error_message(exc, context)) from exc
     remember_allowed_file_root(root)

@@ -15,6 +15,7 @@ from .model_files import ADVANCED_MODEL_HINT
 from .model_info import legend_html
 from .settings_store import AiSettings
 from .ui_constants import MODEL_MODE_COMPARE, MODEL_MODE_SINGLE
+from .ui_backup import build_backup_controls
 from .ui_content import (
     AI_INTERFACE_HELP,
     DISPLAY_OPTIONS_HELP,
@@ -112,6 +113,7 @@ class SettingsComponents:
     default_storage_btn: Any
     save_settings_btn: Any
     settings_feedback: Any
+    backup: Any
 
     def common_input_map(
         self,
@@ -672,6 +674,8 @@ def build_settings_page(data: SettingsPageData) -> SettingsComponents:
                             ],
                         )
 
+                backup = build_backup_controls()
+
     with gr.Row(elem_classes=["settings-actions"]):
         settings_feedback = gr.HTML(elem_classes=["settings-feedback"])
         save_settings_btn = gr.Button(
@@ -737,4 +741,5 @@ def build_settings_page(data: SettingsPageData) -> SettingsComponents:
         default_storage_btn=default_storage_btn,
         save_settings_btn=save_settings_btn,
         settings_feedback=settings_feedback,
+        backup=backup,
     )

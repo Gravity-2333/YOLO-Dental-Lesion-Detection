@@ -54,9 +54,13 @@ class InferenceSafetyTests(unittest.TestCase):
         detector.names = detector.model.names
         detector._predict_lock = Lock()
 
-        original, model_input, _, _ = detector.predict(Image.new("RGB", (16, 16), "white"))
+        rgb = (211, 73, 19)
+        with patch.object(detector.model, "predict", wraps=detector.model.predict) as predict:
+            original, model_input, _, _ = detector.predict(Image.new("RGB", (16, 16), rgb))
 
         self.assertIs(original, model_input)
+        self.assertEqual(model_input.getpixel((0, 0)), rgb)
+        self.assertEqual(tuple(predict.call_args.kwargs["source"][0, 0]), rgb[::-1])
 
     def test_oversized_source_is_reduced_before_session_retention(self) -> None:
         with patch.object(inference, "MAX_IMAGE_PIXELS", 100):

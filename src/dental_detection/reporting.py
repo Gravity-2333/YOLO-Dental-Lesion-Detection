@@ -13,6 +13,7 @@ from .result_levels import REGION_NOTICE, enrich_detection_row, has_detection_pa
 from .result_items import item_model_results, iter_model_result_items, model_result_detections, model_result_name, model_result_path
 from .visualization import save_png_image
 from .detection_review import prepare_review, review_history_lines, review_report_lines
+from .workspace_maintenance import persistent_write
 
 
 @dataclass
@@ -70,6 +71,7 @@ def _image_size(image: Any) -> tuple[int, int] | None:
     return None
 
 
+@persistent_write
 def export_single_docx_report(data: SingleReportData, output_dir: Path) -> Path:
     from docx import Document
     from docx.shared import Inches
@@ -299,6 +301,7 @@ def _add_detection_table(document, detections: list[dict[str, Any]], image_size:
             cell.text = str(value)
 
 
+@persistent_write
 def export_batch_docx_report(
     batch_state: list[dict[str, Any]],
     batch_summary: dict[str, Any] | None,

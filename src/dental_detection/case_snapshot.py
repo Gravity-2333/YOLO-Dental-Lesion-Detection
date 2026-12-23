@@ -19,6 +19,7 @@ from .settings_store import case_dir
 from .visualization import as_rgb_image
 from .workspace_store import WorkspaceError, normalize_storage_key
 from .detection_review import REVIEW_FIELDS, review_metadata
+from .workspace_maintenance import persistent_write
 
 CASE_FORMAT_VERSION = 2
 LEGACY_CASE_MESSAGE = "该旧病例未保存影像，无法完整恢复"
@@ -59,6 +60,7 @@ def _reports_for_snapshot(item: dict[str, Any], root: Path) -> dict[str, Any]:
     return reports
 
 
+@persistent_write
 def save_case_snapshot(
     storage_dir: str,
     file_name: str,

@@ -1,0 +1,2 @@
+# The frontend hashes the exact exported contract bytes on Windows as well.
+/docs/api/openapi.json text eol=lf

@@ -1,0 +1,154 @@
+/* Homepage refinement; the original remains independently available in baseline/. */
+.enamel .enamel-hero { min-height: 430px; gap: 64px; grid-template-columns: 1fr 1.1fr; }
+.enamel .hero-copy { padding: 40px 0; }
+.enamel .hero-copy h1 { font-size: clamp(38px, 4.1vw, 60px); line-height: 1.3; margin: 18px 0; letter-spacing: 0; }
+.enamel .eyebrow { font-size: 12px; letter-spacing: 1px; }
+.enamel .primary { min-height: 48px; padding: 12px 20px; border-radius: 3px; gap: 28px; background: #405c50; }
+.enamel .hero-copy .actions { margin-top: 24px; }
+.enamel .connection { margin-top: 18px; font-size: 12px; }
+.enamel .enamel-art { display: block; min-height: 0; margin: 0; }
+.enamel .enamel-art::before { content: none; }
+.enamel .scan-frame { width: 100%; padding: 0; transform: none; box-shadow: none; background: #101312; }
+.enamel .scan-frame img { width: 100%; height: auto; object-fit: contain; filter: none; }
+.enamel .enamel-art figcaption { display: flex; justify-content: space-between; gap: 16px; padding: 15px 0 0; font-size: 12px; color: #6e786f; }
+.enamel .enamel-art figcaption span:first-child { color: var(--ink); }
+.enamel .enamel-bottom { gap: 48px; padding-top: 32px; grid-template-columns: .85fr 1.15fr; }
+.enamel .resume-card { padding: 28px 30px; border-radius: 0; background: #e9eddf; }
+.enamel .resume-title { padding-right: 0; margin: 26px 0 18px; }
+.enamel .resume-title h2 { font-size: 26px; line-height: 1.5; }
+.enamel .bookmark { position: static; writing-mode: horizontal-tb; clip-path: none; padding: 4px 8px; background: transparent; color: #58664f; border: 1px solid #bac5af; letter-spacing: 0; white-space: nowrap; font-size: 12px; }
+.enamel .resume-card > p:not(.eyebrow) { font-size: 13px; color: #65715b; }
+.enamel .text-button { font-size: 13px; }
+.enamel .record-name { font-size: 14px; }
+.enamel .record-name small, .enamel .record-state { font-size: 12px; }
+.enamel .record-row { min-height: 79px; }
+.enamel .site-footer { margin-top: 36px; }
+@media(max-width: 900px) {
+  .enamel .enamel-hero { gap: 28px; }
+  .enamel .enamel-bottom { gap: 28px; }
+  .enamel .resume-card { padding: 24px; }
+}
+@media(max-width: 700px) {
+  .enamel .enamel-hero { grid-template-columns: 1fr; gap: 0; }
+  .enamel .hero-copy { padding: 32px 0; }
+  .enamel .enamel-art { margin: 0 0 30px; }
+  .enamel .enamel-bottom { grid-template-columns: 1fr; }
+  .enamel .hero-copy h1 { font-size: 44px; }
+}
+
+@font-face { font-family: EnamelSans; src: url('../assets/enamel-sans.woff') format('woff'); font-weight: 100 900; font-display: swap; }
+.enamel { font-family: EnamelSans, "Microsoft YaHei", sans-serif; }
+.enamel .hero-copy h1 { letter-spacing: -.035em; font-weight: 500; }
+.enamel .intro, .enamel .connection, .enamel .record-name small, .enamel .resume-card > p:not(.eyebrow) { color: #4d5a51; }
+.enamel .resume-title h2 { font-family: inherit; font-size: 25px; font-weight: 500; }
+.enamel .bookmark { color: #3e503e; border-color: #8e9d83; }
+.enamel .record-id { font-family: inherit; font-size: 16px; font-variant-numeric: tabular-nums; color: #59665a; }
+.enamel .record-state { color: #40503c; }
+.enamel .record-state.pending { color: #70581f; }
+.enamel .resume-card .text-button { border-bottom: 1px solid #788972; font-weight: 500; }
+.enamel .enamel-art figcaption { font-size: 11px; }
+@media(max-width:700px) {
+ .enamel .site-header { height: auto; padding-top: 22px; display: grid; grid-template-columns: 1fr auto; gap: 18px 8px; }
+ .enamel .site-header nav { grid-column: 1/-1; grid-row: 2; justify-content: space-between; width: 100%; }
+ .enamel .site-header nav button, .enamel .site-header nav button:last-child { display: block; font-size: 13px; }
+ .enamel .identity { display: flex; font-size: 11px; }
+ .enamel .identity > b { display: none; }
+ .enamel .enamel-art figcaption { flex-direction: column; gap: 6px; }
+}
+
+/* Third review: a homepage with two clear entry paths. */
+.enamel { --line: #c9cec2; }
+.enamel .workspace { max-width: 1360px; padding: 0 5%; }
+.enamel .site-header { height: 100px; }
+.enamel .brand-sub { font-size: 11px; letter-spacing: 1px; }
+.enamel .identity { font-size: 12px; color: #405447; }
+.enamel .enamel-hero { min-height: 370px; grid-template-columns: 1fr 1fr; gap: 72px; }
+.enamel .hero-copy { padding: 35px 0; }
+.enamel .hero-copy h1 { font-family: EnamelSans, "Microsoft YaHei", sans-serif; font-size: clamp(32px, 3.2vw, 46px); font-weight: 500; letter-spacing: -.04em; line-height: 1.25; margin: 20px 0; }
+.enamel .intro { font-size: 14px; }
+.enamel .primary { min-width: 156px; justify-content: center; font-weight: 500; }
+.enamel .workflow-note { margin-top: 26px; font-size: 12px; color: #526151; display: flex; gap: 15px; }
+.enamel .workflow-note span { color: #788374; }
+.enamel .scan-frame { display: block; position: relative; border: 6px solid #e5e8df; }
+.enamel .scan-frame:hover:not(:disabled) { transform: none; }
+.enamel .image-open { position: absolute; bottom: 12px; right: 12px; padding: 8px 12px; background: #f6f6ef; color: #273c37; font-size: 12px; }
+.enamel .enamel-art figcaption { color: #526151; font-size: 12px; }
+.enamel .enamel-bottom { grid-template-columns: .8fr 1.2fr; gap: 0; padding-top: 30px; }
+.enamel .resume-card { background: transparent; padding: 8px 40px 20px 0; border-right: 1px solid var(--line); }
+.enamel .records { padding-left: 40px; }
+.enamel .resume-card .eyebrow { font-size: 19px; letter-spacing: 0; font-weight: 500; }
+.enamel .resume-title { margin-top: 35px; }
+.enamel .resume-title h2 { font-size: 25px; }
+.enamel .bookmark { background: #e5eadc; border: 0; padding: 6px 10px; }
+.enamel .resume-card .text-button { padding: 0 18px; margin-top: 28px; border: 1px solid #73816d; border-radius: 3px; }
+.enamel .record-state { background: #e5eadc; border-radius: 3px; padding: 6px 10px; }
+.enamel .record-state.pending { background: #ece5d1; }
+.enamel .section-heading { margin-bottom: 8px; }
+.enamel .record-row { min-height: 76px; }
+.enamel .site-footer { color: #526151; font-size: 11px; letter-spacing: 0; }
+.enamel .site-footer select { color: #405447; font-size: 11px; }
+.image-dialog { max-width: min(1200px, 94vw); width: 100%; border: 1px solid #a8b19f; padding: 24px; color: #273c37; background: #f6f6ef; }
+.image-dialog::backdrop { background: #17221cbb; }
+.image-dialog-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+.image-dialog-heading h2 { font-size: 18px; font-weight: 500; }
+.image-dialog-heading button { min-height: 44px; padding: 0 16px; border: 1px solid #73816d; }
+.image-dialog-scroll { overflow: auto; }
+.image-dialog-scroll img { width: 100%; min-width: 800px; max-width: none; }
+.image-dialog p { font-size: 12px; margin-top: 16px; }
+@media(max-width:700px) {
+ .enamel .site-header { height: auto; padding-top: 20px; gap: 12px 8px; }
+ .enamel .brand-sub { font-size: 10px; }
+ .enamel .identity { font-size: 10px; gap: 5px; }
+ .enamel .site-header nav { justify-content: flex-start; gap: 28px; }
+ .enamel .enamel-hero { grid-template-columns: 1fr; gap: 0; min-height: 0; }
+ .enamel .hero-copy h1 { font-size: 34px; }
+ .enamel .hero-copy h1 br { display: none; }
+ .enamel .hero-copy { padding: 30px 0 24px; }
+ .enamel .workflow-note { gap: 10px; }
+ .enamel .enamel-art { margin-bottom: 24px; }
+ .enamel .scan-frame { width: 100%; height: 76px; display: flex; align-items: center; background: #e5e8df; border: 0; padding: 8px; gap: 16px; }
+ .enamel .scan-frame img { width: 118px; height: 60px; object-fit: contain; }
+ .enamel .image-open { position: static; background: transparent; font-size: 14px; }
+ .enamel .enamel-art figcaption { flex-direction: row; font-size: 10px; padding-top: 8px; }
+ .enamel .enamel-bottom { grid-template-columns: 1fr; padding-top: 24px; }
+ .enamel .resume-card { padding: 0 0 26px; border-right: 0; border-bottom: 1px solid var(--line); }
+ .enamel .resume-title { margin-top: 20px; }
+ .enamel .resume-card .text-button { margin-top: 20px; }
+ .enamel .records { padding: 24px 0 0; }
+ .image-dialog { padding: 16px; }
+}
+
+/* Fourth review: brighter enamel and compact homepage summaries. */
+.enamel { background: #fafbf7; --line: #d8ddd5; --ink: #273e35; }
+.enamel .workspace { padding-bottom: 56px; }
+.enamel .enamel-hero { min-height: 400px; gap: 80px; }
+.enamel .hero-copy h1 { font-family: Georgia, "STSong", "SimSun", serif; font-weight: 400; font-size: clamp(36px, 3.7vw, 54px); letter-spacing: -.035em; line-height: 1.3; }
+.enamel .primary { background: #385c4d; }
+.enamel .scan-frame { border: 1px solid #dde2d9; padding: 8px; background: #fff; box-shadow: 0 5px 18px #243b2a08; }
+.enamel .scan-frame img { width: 100%; height: auto; object-fit: contain; }
+.enamel .enamel-art figcaption { align-items: center; padding-top: 8px; }
+.enamel .enamel-art figcaption small { display: inline-block; margin-left: 12px; font-size: 11px; color: #526151; }
+.enamel .image-open { position: static; min-height: 44px; padding: 0 4px 0 16px; background: transparent; color: #385c4d; font-size: 12px; text-decoration: underline; text-underline-offset: 5px; }
+.enamel .enamel-bottom { grid-template-columns: .72fr 1.28fr; gap: 48px; align-items: start; padding-top: 32px; }
+.enamel .resume-card { background: #eef2e9; padding: 24px; border: 0; }
+.enamel .resume-card .eyebrow { font-size: 15px; }
+.enamel .resume-title { margin: 23px 0 12px; }
+.enamel .resume-title h2 { font-size: 22px; }
+.enamel .resume-card .text-button { margin-top: 20px; }
+.enamel .records { padding-left: 0; }
+.enamel .bookmark, .enamel .record-state, .enamel .record-state.pending { background: transparent; border: 0; padding: 0; border-radius: 0; }
+.enamel .bookmark::before, .enamel .record-state::before { content: ''; display: inline-block; width: 5px; height: 5px; border-radius: 50%; margin-right: 7px; background: #56765b; vertical-align: middle; }
+.enamel .bookmark::before, .enamel .record-state.pending::before { background: #8c692a; }
+.enamel .record-name small { font-variant-numeric: tabular-nums; }
+.image-dialog { background: #fafbf7; }
+@media(max-width:700px) {
+ .enamel .enamel-hero { min-height: 0; gap: 0; }
+ .enamel .hero-copy h1 { font-size: 34px; }
+ .enamel .scan-frame { display: block; width: 100%; height: auto; padding: 5px; background: #fff; border: 1px solid #dde2d9; }
+ .enamel .scan-frame img { width: 100%; height: auto; }
+ .enamel .enamel-art figcaption { font-size: 11px; flex-direction: row; }
+ .enamel .enamel-art figcaption small { display: block; margin: 4px 0 0; font-size: 10px; }
+ .enamel .enamel-bottom { grid-template-columns: 1fr; gap: 26px; padding-top: 24px; }
+ .enamel .resume-card { padding: 22px; }
+ .enamel .records { padding: 0; }
+}

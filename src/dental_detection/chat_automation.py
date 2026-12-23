@@ -42,12 +42,13 @@ def _task_settings(settings: AiSettings) -> AiSettings:
     return replace(settings, model=model)
 
 
-def generate_conversation_title(settings: AiSettings, messages: Any) -> str:
+def generate_conversation_title(settings: AiSettings, messages: Any, *, request_retries: int = 1) -> str:
     if settings.title_generation_mode != "AI 自动生成":
         return conversation_title(messages)
     content = chat_completion(
         _task_settings(settings),
         [{"role": "user", "content": render_task_prompt(settings.title_generation_prompt, messages)}],
+        request_retries=request_retries,
         temperature=settings.task_temperature,
         max_tokens=min(settings.task_max_tokens, 120),
     )
@@ -102,12 +103,13 @@ def _followup_candidates(content: str) -> list[str]:
     return result
 
 
-def generate_followup_questions(settings: AiSettings, messages: Any) -> tuple[str, ...]:
+def generate_followup_questions(settings: AiSettings, messages: Any, *, request_retries: int = 1) -> tuple[str, ...]:
     if not settings.followup_generation_enabled:
         return ()
     content = chat_completion(
         _task_settings(settings),
         [{"role": "user", "content": render_task_prompt(settings.followup_generation_prompt, messages)}],
+        request_retries=request_retries,
         temperature=settings.task_temperature,
         max_tokens=settings.task_max_tokens,
     )

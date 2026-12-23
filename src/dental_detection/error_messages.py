@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+from .workspace_maintenance import MaintenanceError
 
 
 def friendly_error_message(exc: BaseException | str, context: str = "操作失败") -> str:
     raw = str(exc or "").strip()
+    if isinstance(exc, MaintenanceError):
+        return raw
     text = raw.casefold()
     ai_context = "ai" in context.casefold()
 

@@ -107,8 +107,17 @@ from src.dental_detection.exporters import (
     write_text_file,
     zip_path_for_root,
 )
-from src.dental_detection.image_quality import assess_image_quality_detail, format_quality_text
+from src.dental_detection.image_quality import assess_image_quality_detail, format_quality_text, quality_message
 from src.dental_detection.inference import Detection, run_inference
+from src.dental_detection.detection_records import clean_detection_records, model_result_records, advice_detections
+from src.dental_detection.services.cases import save_case, reopen_case, unique_case_path
+from src.dental_detection.services.errors import ServiceError
+from src.dental_detection.services.review import review_item
+from src.dental_detection.services import reports as report_service, report_support
+from src.dental_detection.services.detection import (
+    DetectionServiceError, detect_model, validate_model_artifact,
+    bounded_float, class_name_mapping,
+)
 from src.dental_detection.model_info import (
     build_model_cards,
     format_model_info_markdown,
@@ -162,7 +171,6 @@ from src.dental_detection.record_views import (
     history_id as _history_id,
     history_table_html as _history_table_html,
 )
-from src.dental_detection.result_levels import enrich_detection_row, has_detection_payload, iter_detection_items
 from src.dental_detection.result_items import (
     item_model_results,
     iter_model_result_items,
@@ -174,6 +182,12 @@ from src.dental_detection.detection_review import (
     apply_review, prepare_review, review_history_lines, review_label, review_metadata, review_report_lines, review_token,
 )
 from src.dental_detection.ui_review_page import build_review_page
+from src.dental_detection.workspace_maintenance import ui_persistent_write
+from src.dental_detection.workspace_backup import MAX_TOTAL_BYTES
+from src.dental_detection.ui_backup import (
+    create_workspace_backup_ui, validate_workspace_backup_ui, restore_workspace_backup_ui,
+    invalidate_backup_validation, maintenance_notice,
+)
 from src.dental_detection.text_utils import json_safe_value, text_value
 from src.dental_detection.ui_assets import (
     load_root_shell_head,
@@ -217,6 +231,7 @@ from src.dental_detection.ui_event_bindings import (
     bind_model_and_storage_events,
     bind_workspace_events,
     bind_review_events,
+    bind_backup_events,
     event_binding_source,
 )
 from src.dental_detection.ui_settings_page import SettingsPageData, build_settings_page
@@ -226,7 +241,7 @@ from src.dental_detection.ui_workbench_page import (
     build_workbench_page,
 )
 from src.dental_detection.visualization import draw_detections_with_filter, save_png_image, save_result_image
-from src.dental_detection.workspace_store import WorkspaceError
+from src.dental_detection.workspace_store import LegacyWorkspaceIncompatible, WorkspaceError
 from ultralytics import YOLO
 
 INFERENCE_CONCURRENCY_ID = "dental-inference"
@@ -242,7 +257,7 @@ HISTORY_UI_LIMIT = 200
 BATCH_TOTAL_UPLOAD_BYTES = 200 * 1024 * 1024
 SESSION_STATE_TTL_SECONDS = 60 * 60
 STATE_SESSION_CAPACITY = 128
-MAX_UPLOAD_FILE_SIZE = "50mb"
+MAX_UPLOAD_FILE_SIZE = MAX_TOTAL_BYTES
 _DIRECTORY_DIALOG_LOCK = Lock()
 
 
@@ -289,24 +304,11 @@ def _records_from_detections(detections: list[Detection], image_size: tuple[int,
 
 
 def _clean_detection_records(detections: Any, image_size: tuple[int, int] | None = None) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for det in iter_detection_items(detections):
-        if not has_detection_payload(det):
-            continue
-        row = enrich_detection_row(det, image_size)
-        if all(value in {"", None} for value in row.values()):
-            continue
-        rows.append(json_safe_value(row))
-    return rows
+    return clean_detection_records(detections, image_size)
 
 
 def assess_image_quality(image) -> str:
-    if image is None:
-        return "等待上传图像"
-    try:
-        return format_quality_text(assess_image_quality_detail(image))
-    except Exception as exc:
-        return f"图像质量提示：质量评估失败，请确认图像格式是否正常。\n错误信息：{exc}"
+    return quality_message(image)
 
 
 def _prepare_batch_item_view(item: dict[str, Any]) -> dict[str, Any]:
@@ -388,52 +390,21 @@ def _detect_model(model_name: str, image, use_clahe: bool, conf: float, iou: flo
 
 
 def _class_name_mapping(names: Any) -> dict[str, Any]:
-    if isinstance(names, dict):
-        return {str(key): value for key, value in names.items()}
-    if isinstance(names, (list, tuple)):
-        return {str(index): value for index, value in enumerate(names)}
-    return {}
+    return class_name_mapping(names)
 
 
 def _bounded_float(value: Any, *, default: float, minimum: float, maximum: float) -> float:
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        number = default
-    if not math.isfinite(number):
-        number = default
-    return max(minimum, min(maximum, number))
+    return bounded_float(value, default=default, minimum=minimum, maximum=maximum)
 
 
 def _detect_model_path(model_name: str, model_path: str | Path, image, use_clahe: bool, conf: float, iou: float, device):
-    model_path = Path(model_path)
-    _validate_model_artifact(model_path, model_name)
-    conf = _bounded_float(conf, default=0.25, minimum=0.01, maximum=0.99)
-    iou = _bounded_float(iou, default=0.7, minimum=0.01, maximum=0.99)
     try:
-        original, model_input, annotated, detections, names = run_inference(
-            image=image,
-            model_path=model_path,
-            use_clahe=use_clahe,
-            conf=conf,
-            iou=iou,
-            imgsz=1280,
-            device=device,
-        )
-    except Exception as exc:
-        raise _friendly_gr_error(exc, "推理失败") from exc
-    records = _records_from_detections(detections, model_input.size)
-    return prepare_review({
-        "model": model_name,
-        "original": original,
-        "model_input": model_input,
-        "annotated": annotated,
-        "full_annotated": annotated,
-        "detections": records,
-        "table": _table_from_records(records),
-        "class_names": _class_name_mapping(names),
-        "model_path": str(Path(model_path).resolve()),
-    })
+        result = detect_model(model_name, model_path, image, use_clahe, conf, iou, device,
+                              inference_runner=run_inference)
+    except DetectionServiceError as exc:
+        raise _friendly_gr_error(exc.__cause__ or exc, exc.context) from exc
+    result["table"] = _table_from_records(result["raw_detections"])
+    return result
 
 
 def _share_source_images(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -503,19 +474,10 @@ def _is_supported_model_artifact(path: Path) -> bool:
 
 
 def _validate_model_artifact(path: Path, role: str = "模型") -> None:
-    if not path.exists():
-        raise _friendly_gr_error(f"{role}: model file not found: {path}", "模型文件不存在")
-    supported_suffixes = SUPPORTED_MODEL_SUFFIXES | SUPPORTED_MODEL_DIR_SUFFIXES
-    if path.suffix.lower() not in supported_suffixes:
-        raise _friendly_gr_error(
-            f"{role}: unsupported model format {path.suffix}; supported: {', '.join(sorted(supported_suffixes))}",
-            "模型文件格式不支持",
-        )
-    if not _is_supported_model_artifact(path):
-        raise _friendly_gr_error(
-            f"{role}: model path is not a file or supported model package: {path}",
-            "模型路径无效",
-        )
+    try:
+        validate_model_artifact(path, role)
+    except DetectionServiceError as exc:
+        raise _friendly_gr_error(str(exc), exc.context) from exc
 
 
 def _validate_model_files(models: list[tuple[str, Path]]) -> None:
@@ -868,6 +830,7 @@ def _ai_settings(
     )
 
 
+@ui_persistent_write
 def _save_runtime_settings(
     settings: AiSettings,
     model_mode: str | None = None,
@@ -1104,29 +1067,17 @@ def _write_text(path: Path, content: str, encoding: str = "utf-8") -> None:
     write_text_file(path, content, encoding=encoding)
 
 
-def _html_escape(value: Any) -> str:
-    return (
-        str(value)
-        .replace("&", "&amp;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
-        .replace('"', "&quot;")
-    )
+_html_escape = report_support._html_escape
 
 
 def _friendly_gr_error(exc: BaseException | str, context: str = "操作失败") -> gr.Error:
     return gr.Error(friendly_error_message(exc, context))
 
 
-def _first_present(*values: Any) -> Any:
-    for value in values:
-        if value is not None:
-            return value
-    return None
+_first_present = report_support._first_present
 
 
-def _report_annotated_image(result: dict[str, Any]) -> Any:
-    return _first_present(result.get("full_annotated"), result.get("annotated"))
+_report_annotated_image = report_support._report_annotated_image
 
 
 def _comparison_view_updates(results: list[dict[str, Any]]):
@@ -1181,47 +1132,16 @@ def load_demo_example(path_text: str | None):
     return image, _example_preview_text(str(path))
 
 
-def _detections_html(detections: list[dict[str, Any]]) -> str:
-    detections = _clean_detection_records(detections)
-    if not detections:
-        return "<p>未检测到目标框。</p>"
-    rows = []
-    for det in detections:
-        cells = "".join(
-            f"<td>{_html_escape(det.get(key, ''))}</td>" for key in DETECTION_TABLE_COLUMNS
-        )
-        rows.append(f"<tr>{cells}</tr>")
-    headers = "".join(f"<th>{name}</th>" for name in DETECTION_TABLE_COLUMNS)
-    return f"<table><thead><tr>{headers}</tr></thead><tbody>{''.join(rows)}</tbody></table>"
+_detections_html = report_support._detections_html
 
 
-def _model_detections_html(results: list[dict[str, Any]]) -> str:
-    if len(results) <= 1:
-        return _detections_html(model_result_detections(results[0]) if results else [])
-    sections = []
-    for result in results:
-        model = _html_escape(model_result_name(result))
-        detections = _clean_detection_records(model_result_detections(result))
-        sections.append(f"<h3>{model}</h3>{_detections_html(detections)}")
-    return "".join(sections)
+_model_detections_html = report_support._model_detections_html
 
 
-def _model_result_images_html(model_items: list[dict[str, Any]]) -> str:
-    image_items = []
-    for item in model_items:
-        model = _html_escape(model_result_name(item))
-        image_files = item.get("image_files") if isinstance(item.get("image_files"), dict) else {}
-        result_file = image_files.get("result") if image_files else ""
-        if result_file:
-            image_items.append(f'<figure><img src="{_html_escape(result_file)}"><figcaption>{model}</figcaption></figure>')
-    if not image_items:
-        return ""
-    return '<div class="grid">' + "".join(image_items) + "</div>"
+_model_result_images_html = report_support._model_result_images_html
 
 
-def _unique_report_paths(storage_dir: str, stamp: str) -> tuple[Path, Path]:
-    root = unique_export_root(report_dir(storage_dir), "single_report", stamp)
-    return root, zip_path_for_root(root)
+_unique_report_paths = report_support._unique_report_paths
 
 
 def _item_results(item: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1229,343 +1149,48 @@ def _item_results(item: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _advice_detections(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for result in results:
-        if not isinstance(result, dict):
-            continue
-        model_name = text_value(model_result_name(result), "unknown")
-        for det in _clean_detection_records(model_result_detections(result)):
-            rows.append({**det, "model": model_name, "模型": model_name})
-    return rows
+    return advice_detections(results)
 
 
 def _model_result_records(item: dict[str, Any]) -> list[dict[str, Any]]:
-    rows = []
-    for result in _item_results(item):
-        model_name = text_value(model_result_name(result), "unknown")
-        detections = []
-        for det in _clean_detection_records(model_result_detections(result)):
-            detections.append({**det, "模型": model_name})
-        rows.append(
-            {
-                "model": model_name,
-                "model_path": text_value(model_result_path(result)),
-                "detection_count": len(detections),
-                "detections": detections,
-                **review_metadata(result),
-            }
-        )
-    return rows
+    return model_result_records(item)
 
 
-def _report_match_key(value: Any) -> str:
-    if isinstance(value, dict):
-        return str(value.get("display_name") or value.get("name") or value.get("image_name") or "").strip()
-    return str(value or "").strip()
+_report_match_key = report_support._report_match_key
 
 
-def _item_display_name(item: dict[str, Any], fallback: str = "") -> str:
-    return str(item.get("display_name") or item.get("name") or item.get("image_name") or fallback).strip()
+_item_display_name = report_support._item_display_name
 
 
-def _summary_model_name(summary_data: dict[str, Any]) -> str:
-    model_results = summary_data.get("模型结果")
-    for result in iter_model_result_items(model_results):
-        model_name = model_result_name(result, "")
-        if model_name:
-            return model_name
-    return text_value(summary_data.get("模型"))
+_summary_model_name = report_support._summary_model_name
 
 
-def _sync_report_path(batch_state: list[dict[str, Any]], image_refs: list[Any], path: str | Path, field: str) -> None:
-    exact_ref_ids = {id(ref) for ref in image_refs if isinstance(ref, dict)}
-    match_keys = {_report_match_key(ref) for ref in image_refs if not isinstance(ref, dict) and _report_match_key(ref)}
-    if not exact_ref_ids and not match_keys:
-        return
-    path_text = str(path)
-    for item in batch_state or []:
-        if id(item) in exact_ref_ids or _report_match_key(item) in match_keys:
-            item[field] = path_text
-            item["report_path"] = path_text
+_sync_report_path = report_support._sync_report_path
 
 
-def _summary_lines(batch_state: list[dict[str, Any]], export_info: dict[str, Any]) -> list[str]:
-    class_counts: Counter[str] = Counter()
-    total_boxes = 0
-    model_counts: Counter[str] = Counter()
-    for item in batch_state:
-        for result in _item_results(item):
-            detections = _clean_detection_records(model_result_detections(result))
-            total_boxes += len(detections)
-            model_counts.update([model_result_name(result)])
-            class_counts.update(str(det.get("class", "unknown")) for det in detections)
-
-    lines = [
-        "YOLO Dental Lesion Detection Batch Export",
-        f"导出时间: {export_info['exported_at']}",
-        f"图片总数: {export_info.get('image_count', len(batch_state))}",
-        f"成功处理: {export_info.get('success_count', len(batch_state))}",
-        f"处理失败: {export_info.get('failed_count', 0)}",
-        f"检测到的总框数: {total_boxes}",
-        f"是否使用 CLAHE: {export_info['use_clahe']}",
-        f"conf: {export_info['conf']}",
-        f"iou: {export_info['iou']}",
-        f"models: {', '.join(export_info.get('models') or [export_info.get('model', 'unknown')])}",
-        f"模型结果组数: {sum(model_counts.values())}",
-        "",
-        "各类别数量:",
-    ]
-    if class_counts:
-        lines.extend(f"- {name}: {count}" for name, count in sorted(class_counts.items()))
-    else:
-        lines.append("- 无检测框")
-    lines.extend(["", "各模型处理数量:"])
-    if model_counts:
-        lines.extend(f"- {name}: {count}" for name, count in sorted(model_counts.items()))
-    else:
-        lines.append("- 无模型结果")
-    return lines
+_summary_lines = report_support._summary_lines
 
 
-def _unique_batch_export_paths(storage_dir: str, stamp: str) -> tuple[Path, Path]:
-    export_root = unique_export_root(export_dir(storage_dir), "batch_result", stamp)
-    return export_root, zip_path_for_root(export_root)
+_unique_batch_export_paths = report_support._unique_batch_export_paths
 
 
 def _unique_case_path(storage_dir: str, stamp: str, safe_case: str) -> Path:
-    base = case_dir(storage_dir)
-    path = base / f"case_{stamp}_{safe_case}.json"
-    counter = 1
-    while path.exists():
-        path = base / f"case_{stamp}_{safe_case}_{counter:02d}.json"
-        counter += 1
-    return path
+    return unique_case_path(storage_dir, stamp, safe_case)
 
 
+@ui_persistent_write
 def export_batch_results(batch_state: list[dict[str, Any]], storage_dir: str):
-    if not batch_state:
-        raise gr.Error("请先完成批量检测，再导出结果。")
-
-    batch_errors = batch_state[0].get("batch_errors", []) if batch_state else []
-    if not isinstance(batch_errors, list):
-        batch_errors = []
-    batch_overview = build_batch_summary(batch_state, batch_errors)
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    _ensure_storage_root(storage_dir)
-    export_root, zip_path = _unique_batch_export_paths(storage_dir, stamp)
-    ensure_export_dir(export_root)
-    work_dir = export_root / "payload"
-    images_dir = work_dir / "images"
-    suggestions_dir = work_dir / "suggestions"
-    ensure_export_dir(images_dir)
-    ensure_export_dir(suggestions_dir)
-
-    first_summary = batch_state[0].get("summary", {})
-    first_summary = first_summary if isinstance(first_summary, dict) else {}
-    first_model_results = list(iter_model_result_items(first_summary.get("模型结果"))) if isinstance(first_summary, dict) else []
-    model_names = [
-        model_result_name(item, "")
-        for item in first_model_results
-        if model_result_name(item, "")
-    ]
-    if not model_names and batch_state:
-        model_names = [
-            model_result_name(result, "")
-            for result in _item_results(batch_state[0])
-            if model_result_name(result, "")
-        ]
-    export_info = {
-        "exported_at": datetime.now().isoformat(timespec="seconds"),
-        "image_count": batch_overview.get("图片总数", len(batch_state)),
-        "success_count": batch_overview.get("成功处理", len(batch_state)),
-        "failed_count": batch_overview.get("处理失败", 0),
-        "use_clahe": bool(first_summary.get("CLAHE增强", False)),
-        "conf": first_summary.get("conf", "unknown"),
-        "iou": first_summary.get("iou", "unknown"),
-        "model": model_names[0] if model_names else first_summary.get("模型", "unknown"),
-        "models": model_names or [first_summary.get("模型", "unknown")],
-        "model_mode": first_summary.get("模型模式", MODEL_MODE_SINGLE),
-    }
     try:
-        csv_rows: list[dict[str, Any]] = []
-        json_items = []
-
-        for index, item in enumerate(batch_state, start=1):
-            name = item.get("name") or item.get("image_name") or f"image_{index:03d}.png"
-            display_name = _item_display_name(item, str(name))
-            stem = f"{index:03d}_{_safe_stem(name)}"
-            result = item.get("result") or item
-            all_results = _item_results(item)
-            primary_detections = _clean_detection_records(model_result_detections(result))
-            suggestion_type = item.get("suggestion_type", "default")
-            advice = item.get("advice") or item.get("suggestion") or ""
-
-            original_image = _first_present(result.get("original"), result.get("original_image"))
-            input_image = _first_present(result.get("model_input"), result.get("input_image"))
-            annotated_image = _first_present(_report_annotated_image(result), result.get("result_image"))
-            if original_image is None or input_image is None or annotated_image is None:
-                raise gr.Error(f"{name} 的批量结果不完整，无法导出图片。")
-
-            save_png_image(original_image, images_dir / f"{stem}_original.png")
-            save_png_image(input_image, images_dir / f"{stem}_input.png")
-            save_png_image(annotated_image, images_dir / f"{stem}_result.png")
-            _write_text(suggestions_dir / f"{stem}.txt", advice)
-
-            model_json_items = []
-            for model_index, model_result in enumerate(all_results, start=1):
-                model_name = model_result_name(model_result, text_value(item.get("model"), "unknown"))
-                detections = _clean_detection_records(model_result_detections(model_result))
-                model_image_files = {}
-                model_annotated = _report_annotated_image(model_result)
-                if model_annotated is not None:
-                    model_result_file = f"images/{stem}_model_{model_index:02d}_{_safe_stem(model_name)}_result.png"
-                    save_png_image(model_annotated, work_dir / model_result_file)
-                    model_image_files["result"] = model_result_file
-                model_json_items.append(
-                    {
-                        "model": model_name,
-                        "model_path": model_result_path(model_result),
-                        "detections": detections,
-                        **review_metadata(model_result),
-                        "image_files": model_image_files,
-                    }
-                )
-                if detections:
-                    for det in detections:
-                        csv_rows.append(
-                            {
-                                "image_name": name,
-                                "display_name": display_name,
-                                "model": model_name,
-                                **{key: det.get(key, "") for key in DETECTION_TABLE_COLUMNS},
-                                "suggestion_type": suggestion_type,
-                            }
-                        )
-                else:
-                    csv_rows.append(
-                        {
-                            "image_name": name,
-                            "display_name": display_name,
-                            "model": model_name,
-                            **{key: "" for key in DETECTION_TABLE_COLUMNS},
-                            "suggestion_type": suggestion_type,
-                        }
-                    )
-
-            json_items.append(
-                {
-                    "image_name": name,
-                    "display_name": display_name,
-                    "model": model_result_name(result, text_value(item.get("model"), "unknown")),
-                    "models": model_json_items,
-                    "suggestion_type": suggestion_type,
-                    "suggestion": advice,
-                    "quality_text": item.get("quality_text", ""),
-                    "quality_level": item.get("quality_level", ""),
-                    "detections": primary_detections,
-                    "image_files": {
-                        "original": f"images/{stem}_original.png",
-                        "input": f"images/{stem}_input.png",
-                        "result": f"images/{stem}_result.png",
-                    },
-                }
-            )
-
-        write_csv_file(
-            work_dir / "detections.csv",
-            ["image_name", "display_name", "model", *DETECTION_TABLE_COLUMNS, "suggestion_type"],
-            csv_rows,
-        )
-
-        write_json_file(
-            work_dir / "detections.json",
-            {"export": export_info, "overview": batch_overview, "items": json_items},
-        )
-        write_json_file(
-            work_dir / "batch_overview.json",
-            batch_overview,
-        )
-        write_json_file(
-            work_dir / "批量检测总览.json",
-            batch_overview,
-        )
-        _write_text(
-            work_dir / "批量检测总览.csv",
-            batch_overview_csv_text(batch_overview),
-            encoding="utf-8-sig",
-        )
-        write_html_file(
-            work_dir / "批量检测总览.html",
-            f"""<!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <title>批量检测总览</title>
-  <style>
-    body {{ font-family: "Microsoft YaHei", Arial, sans-serif; margin: 28px; color: #172033; }}
-    .overview-stats {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }}
-    .overview-stat {{ border: 1px solid #d7dde8; padding: 10px; border-radius: 6px; }}
-    .overview-stat span {{ display: block; color: #5d6b82; font-size: 13px; }}
-    .overview-stat strong {{ display: block; font-size: 20px; margin-top: 4px; }}
-    table {{ border-collapse: collapse; width: 100%; margin: 12px 0 20px; }}
-    th, td {{ border: 1px solid #d7dde8; padding: 8px; text-align: left; }}
-    th {{ background: #eff4fb; }}
-    .result-legend {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 12px 0 22px; }}
-    .legend-item {{ border: 1px solid #d7dde8; border-radius: 6px; padding: 10px; }}
-    .legend-swatch {{ display: inline-block; width: 12px; height: 12px; border-radius: 999px; margin-right: 6px; vertical-align: middle; }}
-    .legend-item strong {{ margin-right: 6px; }}
-    .legend-item span:last-child {{ display: block; color: #5d6b82; font-size: 13px; margin-top: 4px; line-height: 1.5; }}
-  </style>
-</head>
-<body>
-  <h1>批量检测总览</h1>
-  <h2>图例与类别说明</h2>
-  {legend_html()}
-  {batch_overview_html(batch_overview)}
-</body>
-</html>
-""",
-        )
-        write_csv_file(
-            work_dir / "class_stats.csv",
-            ["类别", "中文名称", "检测框数量", "涉及图片数", "平均置信度", "最高置信度"],
-            batch_overview.get("类别统计", []),
-        )
-        write_csv_file(
-            work_dir / "focus_images.csv",
-            ["排名", "图片名称", "最高类别", "原始类别", "最高置信度", "检测框数量", "关注等级"],
-            batch_overview.get("重点关注图片", []),
-        )
-        _write_text(
-            work_dir / "failed_images.txt",
-            "\n".join(str(item) for item in batch_overview.get("失败图片", [])) + "\n",
-        )
-        _write_text(
-            work_dir / "no_detection_images.txt",
-            "\n".join(str(item) for item in batch_overview.get("无检测结果图片", [])) + "\n",
-        )
-        _write_text(
-            work_dir / "poor_quality_images.txt",
-            "\n".join(str(item) for item in batch_overview.get("质量较差图片", [])) + "\n",
-        )
-        _write_text(
-            work_dir / "summary.txt",
-            "\n".join(_summary_lines(batch_state, export_info)) + "\n",
-        )
-
-        create_zip_from_directory(zip_path, work_dir)
-    finally:
-        try:
-            cleanup_payload_dir(work_dir)
-        except OSError:
-            pass  # 清理失败不掩盖导出成功
-        try:
-            remove_empty_export_root(export_root, zip_path)
-        except OSError:
-            pass
-    _sync_report_path(batch_state, batch_state, zip_path, "zip_report_path")
-    update_history_report_paths(batch_state, zip_path, storage_dir)
-    return _file_component_output(zip_path), str(zip_path), batch_state
+        exported = report_service.export_batch_zip(batch_state, storage_dir)
+    except ServiceError as exc:
+        if exc.context:
+            raise _friendly_gr_error(exc.__cause__ or exc, exc.context) from exc
+        raise gr.Error(str(exc)) from exc
+    _remember_allowed_file_root(storage_root(storage_dir))
+    _remember_allowed_file_root(exported.path.parent)
+    for warning in exported.warnings:
+        gr.Warning(warning)
+    return _file_component_output(exported.path), str(exported.path), batch_state
 
 
 def export_batch_results_with_feedback(batch_state: list[dict[str, Any]], storage_dir: str):
@@ -1573,24 +1198,19 @@ def export_batch_results_with_feedback(batch_state: list[dict[str, Any]], storag
     return file_output, export_path_feedback_html(path_text, storage_dir), updated_state
 
 
+@ui_persistent_write
 def export_batch_word_report(batch_state: list[dict[str, Any]], storage_dir: str):
-    if not batch_state:
-        raise gr.Error("请先完成批量检测，再导出合并 Word 报告。")
-    batch_errors = batch_state[0].get("batch_errors", []) if batch_state else []
-    if not isinstance(batch_errors, list):
-        batch_errors = []
-    overview = build_batch_summary(batch_state, batch_errors)
-    overview["生成时间"] = datetime.now().isoformat(timespec="seconds")
-    _ensure_storage_root(storage_dir)
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    output_dir = unique_export_root(report_dir(storage_dir), "batch_word_report", stamp)
     try:
-        path = export_batch_docx_report(batch_state, overview, output_dir)
-    except Exception as exc:
-        raise _friendly_gr_error(exc, "批量 Word 报告导出失败") from exc
-    _sync_report_path(batch_state, batch_state, path, "word_report_path")
-    update_history_report_paths(batch_state, path, storage_dir)
-    return _file_component_output(path), str(path), batch_state
+        exported = report_service.export_batch_word(batch_state, storage_dir)
+    except ServiceError as exc:
+        if exc.context:
+            raise _friendly_gr_error(exc.__cause__ or exc, exc.context) from exc
+        raise gr.Error(str(exc)) from exc
+    _remember_allowed_file_root(storage_root(storage_dir))
+    _remember_allowed_file_root(exported.path.parent)
+    for warning in exported.warnings:
+        gr.Warning(warning)
+    return _file_component_output(exported.path), str(exported.path), batch_state
 
 
 def export_batch_word_report_with_feedback(batch_state: list[dict[str, Any]], storage_dir: str):
@@ -1598,253 +1218,34 @@ def export_batch_word_report_with_feedback(batch_state: list[dict[str, Any]], st
     return file_output, export_path_feedback_html(path_text, storage_dir), updated_state
 
 
+@ui_persistent_write
 def export_single_report(batch_state: list[dict[str, Any]], selected_name: str, storage_dir: str):
-    item = _current_item(batch_state, selected_name)
-    result = item.get("result") or item
-    all_results = _item_results(item)
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    _ensure_storage_root(storage_dir)
-    report_root, zip_path = _unique_report_paths(storage_dir, stamp)
-    ensure_export_dir(report_root)
-    work_dir = report_root / "payload"
-    images_dir = work_dir / "images"
-    ensure_export_dir(images_dir)
-
-    name = item.get("name") or item.get("image_name") or "当前单图"
-    display_name = _item_display_name(item, str(name))
-    stem = _safe_stem(name)
-    advice = item.get("advice") or ""
-    detections = _clean_detection_records(model_result_detections(result))
-    model_items = []
-    raw_summary = item.get("summary", {})
-    summary_data = json_safe_value(raw_summary if isinstance(raw_summary, dict) else {})
-    # 优先取 result 顶层 model，其次从摘要中的有效模型项回填。
-    model_name = model_result_name(result, "")
-    if not model_name:
-        model_name = _summary_model_name(summary_data)
-    if not model_name:
-        model_name = "unknown"
-    model_names = []
-    for model_result in all_results:
-        model_display_name = model_result_name(model_result, "")
-        if model_display_name and model_display_name not in model_names:
-            model_names.append(model_display_name)
-    if not model_names:
-        model_names = [model_name]
-
-    export_info = {
-        "created_at": datetime.now().isoformat(timespec="seconds"),
-        "image_name": str(name),
-        "display_name": display_name,
-        "model": json_safe_value(model_name),
-        "models": json_safe_value(model_names),
-        "suggestion_type": text_value(item.get("suggestion_type", "default"), "default"),
-        "safety_notice": SAFETY_NOTICE,
-    }
     try:
-        image_files = {
-            "original": f"images/{stem}_original.png",
-            "input": f"images/{stem}_input.png",
-            "result": f"images/{stem}_result.png",
-        }
-        # None 检查：与批量导出保持一致，防止缺少图片时 AttributeError
-        original_img = result.get("original")
-        input_img = result.get("model_input")
-        annotated_img = _report_annotated_image(result)
-        if original_img is None or input_img is None or annotated_img is None:
-            raise gr.Error(f"{name} 的结果不完整（缺少图片数据），无法导出报告。")
-        save_png_image(original_img, work_dir / image_files["original"])
-        save_png_image(input_img, work_dir / image_files["input"])
-        save_png_image(annotated_img, work_dir / image_files["result"])
-        for model_index, model_result in enumerate(all_results, start=1):
-            model = model_result_name(model_result)
-            model_detections = _clean_detection_records(model_result_detections(model_result))
-            model_image_files = {}
-            model_annotated = _report_annotated_image(model_result)
-            if model_annotated is not None:
-                model_result_file = f"images/{stem}_model_{model_index:02d}_{_safe_stem(model)}_result.png"
-                save_png_image(model_annotated, work_dir / model_result_file)
-                model_image_files["result"] = model_result_file
-            model_items.append(
-                {
-                    "model": model,
-                    "model_path": model_result_path(model_result),
-                    "detections": model_detections,
-                    **review_metadata(model_result),
-                    "image_files": model_image_files,
-                }
-            )
-        total_detections = sum(len(model_item["detections"]) for model_item in model_items)
-
-        single_csv_rows: list[dict[str, Any]] = []
-        for model_item in model_items:
-            model = model_item["model"]
-            model_detections = model_item["detections"]
-            if model_detections:
-                for det in model_detections:
-                    single_csv_rows.append({"model": model, **{key: det.get(key, "") for key in DETECTION_TABLE_COLUMNS}})
-            else:
-                single_csv_rows.append({"model": model, **{key: "" for key in DETECTION_TABLE_COLUMNS}})
-        write_csv_file(work_dir / "detections.csv", ["model", *DETECTION_TABLE_COLUMNS], single_csv_rows)
-
-        write_json_file(
-            work_dir / "detections.json",
-            {
-                    "report": export_info,
-                    "summary": summary_data,
-                    "models": model_items,
-                    "detections": detections,
-                    "image_files": image_files,
-            },
-        )
-        _write_text(work_dir / "suggestion.txt", advice)
-        _write_text(
-            work_dir / "summary.txt",
-            "\n".join(
-                [
-                    "YOLO Dental Lesion Detection Single Report",
-                    f"生成时间: {export_info['created_at']}",
-                    f"图片名称: {name}",
-                    f"列表显示名: {display_name}",
-                    f"模型: {export_info['model']}",
-                    f"使用模型: {'、'.join(model_names)}",
-                    f"模型结果组数: {len(model_items)}",
-                    f"建议类型: {export_info['suggestion_type']}",
-                    f"主模型检测框数量: {len(detections)}",
-                    f"全部模型检测框数量: {total_detections}",
-                    f"安全声明: {SAFETY_NOTICE}",
-                ]
-            )
-            + "\n",
-        )
-        html = f"""<!doctype html>
-<html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <title>牙齿病变辅助检测报告</title>
-  <style>
-    body {{ font-family: "Microsoft YaHei", Arial, sans-serif; margin: 28px; color: #172033; }}
-    h1 {{ font-size: 24px; }}
-    .notice {{ padding: 12px 14px; background: #fff7ed; border-left: 4px solid #f97316; }}
-    .grid {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }}
-    img {{ max-width: 100%; border: 1px solid #d7dde8; border-radius: 6px; }}
-    table {{ border-collapse: collapse; width: 100%; margin-top: 12px; }}
-    th, td {{ border: 1px solid #d7dde8; padding: 8px; text-align: left; }}
-    th {{ background: #eff4fb; }}
-    pre {{ white-space: pre-wrap; background: #f6f8fb; padding: 12px; border-radius: 6px; }}
-    .result-legend {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 12px 0 22px; }}
-    .legend-item {{ border: 1px solid #d7dde8; border-radius: 6px; padding: 10px; }}
-    .legend-swatch {{ display: inline-block; width: 12px; height: 12px; border-radius: 999px; margin-right: 6px; vertical-align: middle; }}
-    .legend-item strong {{ margin-right: 6px; }}
-    .legend-item span:last-child {{ display: block; color: #5d6b82; font-size: 13px; margin-top: 4px; line-height: 1.5; }}
-  </style>
-</head>
-<body>
-  <h1>牙齿病变辅助检测报告</h1>
-  <p class="notice">{_html_escape(SAFETY_NOTICE)}</p>
-  <p>生成时间：{_html_escape(export_info['created_at'])}</p>
-  <p>图片名称：{_html_escape(name)}；列表显示名：{_html_escape(display_name)}；使用模型：{_html_escape('、'.join(model_names))}</p>
-  <div class="grid">
-    <figure><img src="{image_files['original']}"><figcaption>原始上传图</figcaption></figure>
-    <figure><img src="{image_files['input']}"><figcaption>实际送入模型的图</figcaption></figure>
-    <figure><img src="{image_files['result']}"><figcaption>检测结果图</figcaption></figure>
-  </div>
-  <h2>图例与类别说明</h2>
-  {legend_html()}
-  <h2>分模型结果图</h2>
-  {_model_result_images_html(model_items)}
-  <h2>检测框</h2>
-  <h3>结果复核</h3>
-  <pre>{_html_escape(chr(10).join(review_report_lines(all_results)))}</pre>
-  {_model_detections_html(all_results)}
-  <h3>模型原始检测框（只读）</h3>
-  {_model_detections_html([{**row, 'detections': prepare_review(row)['raw_detections']} for row in all_results])}
-  <h3>复核修改记录</h3>
-  <pre>{_html_escape(chr(10).join(line for row in all_results for line in review_history_lines(row)))}</pre>
-  <h2>辅助建议</h2>
-  <pre>{_html_escape(advice)}</pre>
-  <h2>参数摘要</h2>
-  <pre>{_html_escape(json.dumps(summary_data, ensure_ascii=False, indent=2, allow_nan=False))}</pre>
-</body>
-</html>
-"""
-        write_html_file(work_dir / "report.html", html)
-
-        create_zip_from_directory(zip_path, work_dir)
-    finally:
-        try:
-            cleanup_payload_dir(work_dir)
-        except OSError:
-            pass  # 清理失败不掩盖导出成功
-        try:
-            remove_empty_export_root(report_root, zip_path)
-        except OSError:
-            pass
-    _sync_report_path(batch_state, [item], zip_path, "zip_report_path")
-    update_history_report_paths([item], zip_path, storage_dir)
-    workspace_warning = _register_workspace_report(item, zip_path, storage_dir, "zip")
-    if workspace_warning:
-        gr.Warning(workspace_warning)
-    return _file_component_output(zip_path), str(zip_path), batch_state
+        exported = report_service.export_single_zip(_current_item(batch_state, selected_name), storage_dir)
+    except ServiceError as exc:
+        if exc.context:
+            raise _friendly_gr_error(exc.__cause__ or exc, exc.context) from exc
+        raise gr.Error(str(exc)) from exc
+    _remember_allowed_file_root(storage_root(storage_dir))
+    _remember_allowed_file_root(exported.path.parent)
+    for warning in exported.warnings:
+        gr.Warning(warning)
+    return _file_component_output(exported.path), str(exported.path), batch_state
 
 
+@ui_persistent_write
 def export_word_report(batch_state: list[dict[str, Any]], selected_name: str, storage_dir: str):
-    item = _current_item(batch_state, selected_name)
-    result = item.get("result") or item
-    name = item.get("name") or item.get("image_name") or "当前单图"
-    display_name = _item_display_name(item, str(name))
-    summary_data = item.get("summary", {})
-    if not isinstance(summary_data, dict):
-        summary_data = {}
-
-    original_img = result.get("original")
-    annotated_img = _report_annotated_image(result)
-    if original_img is None or annotated_img is None:
-        raise gr.Error(f"{name} 的结果不完整（缺少图片数据），无法导出 Word 报告。")
-
-    model_name = model_result_name(result, "")
-    if not model_name:
-        model_name = _summary_model_name(summary_data)
-    if not model_name:
-        model_name = "unknown"
-
-    _ensure_storage_root(storage_dir)
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    output_dir = unique_export_root(report_dir(storage_dir), "word_report", stamp, str(name))
-
-    report_data = SingleReportData(
-        image_name=f"{display_name}（原始文件：{name}）" if display_name != str(name) else str(name),
-        created_at=datetime.now().isoformat(timespec="seconds"),
-        model_name=str(model_name),
-        original_image=original_img,
-        model_input_image=result.get("model_input"),
-        annotated_image=annotated_img,
-        detections=_clean_detection_records(model_result_detections(result)),
-        advice=item.get("advice") or "",
-        quality_text=assess_image_quality(original_img),
-        summary=summary_data,
-        safety_notice=SAFETY_NOTICE,
-        model_results=[
-            {
-                "model": model_result_name(model_result),
-                "model_path": model_result_path(model_result),
-                "detections": _clean_detection_records(model_result_detections(model_result)),
-                **review_metadata(model_result),
-                "annotated": _report_annotated_image(model_result),
-            }
-            for model_result in _item_results(item)
-        ],
-    )
     try:
-        path = export_single_docx_report(report_data, output_dir)
-    except Exception as exc:
-        raise _friendly_gr_error(exc, "Word 报告导出失败") from exc
-    _sync_report_path(batch_state, [item], path, "word_report_path")
-    update_history_report_paths([item], path, storage_dir)
-    workspace_warning = _register_workspace_report(item, path, storage_dir, "docx")
-    if workspace_warning:
-        gr.Warning(workspace_warning)
-    return _file_component_output(path), str(path), batch_state
+        exported = report_service.export_single_word(_current_item(batch_state, selected_name), storage_dir)
+    except ServiceError as exc:
+        if exc.context:
+            raise _friendly_gr_error(exc.__cause__ or exc, exc.context) from exc
+        raise gr.Error(str(exc)) from exc
+    _remember_allowed_file_root(storage_root(storage_dir))
+    _remember_allowed_file_root(exported.path.parent)
+    for warning in exported.warnings:
+        gr.Warning(warning)
+    return _file_component_output(exported.path), str(exported.path), batch_state
 
 
 def export_word_report_with_feedback(
@@ -1867,20 +1268,19 @@ def export_zip_report_with_feedback(
     return file_update, path_text, updated_state, status_update, open_update
 
 
+@ui_persistent_write
 def download_result_image(batch_state: list[dict[str, Any]], selected_name: str, storage_dir: str):
-    item = _current_item(batch_state, selected_name)
-    result = item.get("result") or item
-    image = result.get("annotated")
-    if image is None:
-        raise gr.Error("当前没有可下载的检测结果图。")
-    name = item.get("name") or item.get("image_name") or "当前单图"
-    _ensure_storage_root(storage_dir)
     try:
-        path = save_result_image(image, storage_dir, name)
-    except Exception as exc:
-        raise _friendly_gr_error(exc, "检测结果图保存失败") from exc
-    _remember_allowed_file_root(path.parent)
-    return _file_component_output(path), str(path)
+        exported = report_service.export_result_image(_current_item(batch_state, selected_name), storage_dir)
+    except ServiceError as exc:
+        if exc.context:
+            raise _friendly_gr_error(exc.__cause__ or exc, exc.context) from exc
+        raise gr.Error(str(exc)) from exc
+    _remember_allowed_file_root(storage_root(storage_dir))
+    _remember_allowed_file_root(exported.path.parent)
+    for warning in exported.warnings:
+        gr.Warning(warning)
+    return _file_component_output(exported.path), str(exported.path)
 
 
 def download_result_image_with_feedback(
@@ -1891,6 +1291,7 @@ def download_result_image_with_feedback(
     return file_update, path_text, status_update
 
 
+@ui_persistent_write
 def save_case_record(
     batch_state: list[dict[str, Any]],
     selected_name: str,
@@ -1900,58 +1301,15 @@ def save_case_record(
     patient_id: str | None = None,
 ):
     item = _current_item(batch_state, selected_name)
-    if patient_id and item.get("patient_id") != patient_id:
-        raise gr.Error("当前检测不属于所选患者，请先切换到对应患者再保存。")
-    if not item.get("task_id"):
-        raise gr.Error("检测任务尚未保存成功，请检查数据目录并重新检测后再保存病例。")
-    result = item.get("result") or item
-    _ensure_storage_root(storage_dir)
-    now = datetime.now()
-    stamp = now.strftime("%Y%m%d_%H%M%S_%f")
-    case_id_text = str(case_id or "").strip()
-    case_note_text = str(case_note or "").strip()
-    image_name = item.get("name") or item.get("image_name") or "当前单图"
-    payload = {
-        "created_at": now.isoformat(timespec="seconds"),
-        "case_id": case_id_text or "未填写",
-        "note": case_note_text,
-        "image_name": image_name,
-        "display_name": _item_display_name(item, image_name),
-        "patient_id": item.get("patient_id", ""),
-        "task_id": item.get("task_id", ""),
-        "summary": item.get("summary", {}),
-        "model_results": _model_result_records(item),
-        "detections": _clean_detection_records(model_result_detections(result)),
-        "quality_text": item.get("quality_text") or assess_image_quality(result.get("original")),
-        "quality_level": item.get("quality_level", ""),
-        "report_path": item.get("report_path", ""),
-        "word_report_path": item.get("word_report_path", ""),
-        "zip_report_path": item.get("zip_report_path", ""),
-        "suggestion_type": item.get("suggestion_type", "default"),
-        "suggestion": item.get("advice", ""),
-        "safety_notice": SAFETY_NOTICE,
-    }
-    existing = find_matching_case_record(
-        storage_dir,
-        item.get("patient_id"),
-        task_id=payload["task_id"],
-        case_id=payload["case_id"],
-        note=payload["note"],
-        image_name=payload["image_name"],
-    )
-    if existing and reusable_case_snapshot(storage_dir, existing["_data"], payload, item):
-        payload = existing["_data"]
-        selected_file_name = existing["文件名"]
-        message = "相同病例已保存，未重复创建。"
-    else:
-        safe_case = _safe_stem(case_id_text or image_name or "case")
-        path = _unique_case_path(storage_dir, stamp, safe_case)
-        try:
-            payload = save_case_snapshot(storage_dir, path.name, payload, item, _item_results(item))
-        except (OSError, sqlite3.Error, WorkspaceError, TypeError, ValueError) as exc:
-            raise _friendly_gr_error(exc, "病例保存失败") from exc
-        selected_file_name = path.name
-        message = "病例记录已保存。"
+    try:
+        saved = save_case(item, storage_dir, patient_id, case_id, case_note)
+    except ServiceError as exc:
+        if exc.context:
+            raise _friendly_gr_error(exc.__cause__ or exc, exc.context) from exc
+        raise gr.Error(str(exc)) from exc
+    _remember_allowed_file_root(storage_root(storage_dir))
+    payload, selected_file_name = saved.payload, saved.file_name
+    message = "相同病例已保存，未重复创建。" if saved.reused else "病例记录已保存。"
     rows = list_case_records(storage_dir, item.get("patient_id"), limit=CASE_UI_LIMIT)
     choices = _case_choices_from_rows(rows)
     selected = next(
@@ -2155,14 +1513,10 @@ def reopen_case_to_workbench(
     if str(patient_id) != str(current_patient_id):
         raise gr.Error("患者档案尚未同步，请重新选择患者后再打开病例。")
     try:
-        data = load_case_record_data(storage_dir, _case_file_name_from_choice(choice), patient_id)
-        item = load_case_snapshot(storage_dir, data, patient_id)
+        data, item = reopen_case(_case_file_name_from_choice(choice), storage_dir, patient_id)
     except (OSError, sqlite3.Error, WorkspaceError, TypeError, ValueError) as exc:
         raise _friendly_gr_error(exc, "病例恢复失败") from exc
-    item.pop("_previews", None)
-    item.pop("_source_previews", None)
     for result in item["all_results"]:
-        result.update(prepare_review(result))
         result["table"] = _table_from_records(result["detections"])
     view = _batch_item_view(item)
     result = item["result"]
@@ -2537,34 +1891,7 @@ def _record_workspace_detection(
     return task.id, ""
 
 
-def _register_workspace_report(
-    item: dict[str, Any],
-    report_path: str | Path,
-    storage_dir: str,
-    report_format: str,
-) -> str:
-    patient_id = str(item.get("patient_id") or "").strip()
-    task_id = str(item.get("task_id") or "").strip()
-    if not patient_id or not task_id:
-        return ""
-    models = [model_result_name(result) for result in _item_results(item)]
-    model_version = "、".join(model for model in models if model)
-    try:
-        report = register_personal_report(
-            storage_dir,
-            patient_id,
-            task_id,
-            report_path,
-            report_format=report_format,
-            model_version=model_version,
-        )
-    except (OSError, sqlite3.Error, WorkspaceError, TypeError, ValueError) as exc:
-        message = friendly_error_message(exc, "报告记录保存失败").splitlines()[0]
-        return f"报告文件已生成，但未能写入患者档案：{message}"
-    report_assets = item.setdefault("report_asset_ids", {})
-    if isinstance(report_assets, dict):
-        report_assets[report_format] = report.id
-    return ""
+_register_workspace_report = report_support._register_workspace_report
 
 
 def run_single_detection(
@@ -3126,42 +2453,18 @@ def refresh_review_page(batch_state, selected_name, model_index, box_id, patient
 
 def _apply_detection_review(action, batch_state, selected_name, model_index, box_id, patient_id, token, category, included, show_summary):
     item = _current_item(batch_state, selected_name)
-    if item.get("patient_id") != patient_id:
-        raise gr.Error("患者已切换，请重新打开对应检测结果。")
-    models = _item_results(item)
     try:
-        index = int(model_index)
-        if index < 0 or index >= len(models) or token != review_token(item, models[index], index):
-            raise ValueError("结果已更新，请等待页面刷新后再操作。")
-        reviewed = apply_review(models[index], action, box_id, category, included)
-    except (ValueError, TypeError) as exc:
+        outcome = review_item(item, model_index, patient_id, token, action, box_id,
+                              category, included, renderer=draw_detections_with_filter)
+    except ServiceError as exc:
         raise gr.Error(str(exc)) from exc
-    if reviewed["review_revision"] == models[index].get("review_revision", 0):
+    if not outcome.changed:
         return (*[gr.update() for _ in COMMON_OUTPUT_KEYS], gr.update(value="没有新的修改。", visible=True))
-    base = _first_present(reviewed.get("model_input"), reviewed.get("original"))
-    if base is None:
-        raise gr.Error("当前结果缺少影像，无法进行复核。")
-    reviewed["annotated"] = draw_detections_with_filter(base, reviewed["detections"])
-    reviewed["full_annotated"] = reviewed["annotated"]
+    updated = outcome.item
+    models = updated["all_results"]
+    reviewed = models[int(model_index)]
     reviewed["table"] = _table_from_records(reviewed["detections"])
-    reviewed.pop("_visible_detections", None)
-    models = list(models)
-    models[index] = reviewed
-    updated = dict(item, result=models[0], all_results=models)
-    for key in ("view_cache", "report_path", "word_report_path", "zip_report_path", "report_asset_ids"):
-        updated.pop(key, None)
-    summary = dict(item.get("summary") or {})
-    prior = list(summary.get("模型结果") or [])
-    summary["模型结果"] = [
-        {**(prior[i] if i < len(prior) else {}), "模型": model_result_name(row),
-         "检测数量": len(model_result_detections(row) or []), "原始检测数量": len(prepare_review(row)["raw_detections"]),
-         "复核状态": review_label(row)} for i, row in enumerate(models)
-    ]
-    updated["summary"] = summary
-    updated["advice"] = ("【结果复核状态】\n" + "\n".join(review_report_lines(models))
-                         + "\n置信度为模型原始分数，人工改类不产生新类别的模型置信度。\n\n"
-                         + default_advice(_advice_detections(models)))
-    updated["suggestion_type"] = "default"
+    summary = updated["summary"]
     new_state = [updated if row is item else row for row in batch_state]
     primary = models[0]
     view = _batch_item_view(updated)
@@ -3266,6 +2569,7 @@ def test_ai_settings(
         return friendly_error_message(exc, "AI 接口测试失败")
 
 
+@ui_persistent_write
 def save_ui_settings(
     ai_enabled: bool,
     base_url: str,
@@ -4201,7 +3505,9 @@ def build_app() -> gr.Blocks:
     saved = _with_current_defaults(load_settings(), config_exists=CONFIG_PATH.exists())
     try:
         _ensure_storage_root(saved.storage_dir)
-    except gr.Error:
+    except gr.Error as exc:
+        if isinstance(exc.__cause__, LegacyWorkspaceIncompatible):
+            raise
         saved.storage_dir = str(APP_HOME)
         _ensure_storage_root(saved.storage_dir)
     personal_workspace = ensure_personal_workspace(saved.storage_dir)
@@ -4250,6 +3556,7 @@ def build_app() -> gr.Blocks:
             time_to_live=SESSION_STATE_TTL_SECONDS,
         )
         gr.HTML(APP_HEADER_HTML, container=False)
+        maintenance_banner = gr.HTML("", visible=False, container=False, elem_classes=["maintenance-banner"])
 
         with gr.Tabs(elem_classes=["main-tabs"]) as main_tabs:
             with gr.Tab("首页"):
@@ -4635,6 +3942,7 @@ def build_app() -> gr.Blocks:
         bind_model_and_storage_events(event_context, handlers)
         bind_export_and_record_events(event_context, handlers)
         bind_review_events(event_context, handlers)
+        bind_backup_events(event_context, handlers)
 
     return demo
 

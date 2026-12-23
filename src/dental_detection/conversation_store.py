@@ -8,12 +8,12 @@ import json
 import os
 from pathlib import Path
 import re
-from threading import RLock
 from typing import Any
 
 from .ai_defaults import SAFETY_NOTICE
 from .personal_workspace import PERSONAL_PATIENT_ID
 from .settings_store import conversation_dir, ensure_app_dirs
+from .workspace_maintenance import PERSISTENCE_LOCK, persistent_write
 
 
 MAX_CONVERSATION_FILE_BYTES = 2 * 1024 * 1024
@@ -22,7 +22,7 @@ _CONVERSATION_NAME = re.compile(
     r"dental_chat(?:_auto)?(?:_p[0-9a-f]{16})?_\d{8}_\d{6}_\d{6}(?:_\d+)?\.json"
 )
 _CONVERSATION_ORDER = re.compile(r"_(\d{8}_\d{6}_\d{6})(?:_(\d+))?\.json$")
-_CONVERSATION_FILE_LOCK = RLock()
+_CONVERSATION_FILE_LOCK = PERSISTENCE_LOCK
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +108,7 @@ def _conversation_order_key(file_name: str) -> tuple[str, int, str]:
     return match.group(1), int(match.group(2) or 0), file_name
 
 
+@persistent_write
 def save_conversation(
     messages: list[dict[str, str]],
     storage_dir: str | None = None,
@@ -197,6 +198,7 @@ def _read_conversation_payload(path: Path) -> dict[str, Any]:
     return payload
 
 
+@persistent_write
 def upsert_conversation(
     messages: list[dict[str, str]],
     storage_dir: str | None = None,
@@ -244,6 +246,7 @@ def upsert_conversation(
         return path
 
 
+@persistent_write
 def rename_conversation(
     file_name: str,
     title: str,
@@ -271,6 +274,7 @@ def rename_conversation(
         return new_title
 
 
+@persistent_write
 def delete_conversation(
     file_name: str,
     storage_dir: str | None = None,

@@ -1,4 +1,50 @@
 /* Settings workspace: neutralize Gradio wrappers and expose a flat, page-level layout. */
+.backup-workspace { gap: 16px !important; min-width: 0 !important; }
+.backup-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.backup-heading h3 { font-size: 18px; margin: 0; }
+.backup-workspace button { min-height: 44px !important; white-space: normal !important; }
+.backup-workspace .backup-create { align-self: flex-start; min-width: 180px !important; }
+.backup-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0; }
+.backup-summary dt { color: var(--text-muted); font-size: 12px; }
+.backup-summary dd { color: var(--text-main); margin: 5px 0 0; font-size: 14px; overflow-wrap: anywhere; }
+.backup-workspace .app-inline-status { overflow-wrap: anywhere; }
+.backup-file .file-preview,
+.backup-file .file-preview tbody { display: block !important; width: 100% !important; }
+.gradio-container .backup-workspace .backup-file table.file-preview {
+  width: 100% !important;
+  min-width: 0 !important;
+}
+.backup-file .file-preview .file {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+.backup-file .file-preview .filename {
+  display: block !important;
+  min-width: 0 !important;
+  width: auto !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+}
+.backup-file .filename .stem,
+.backup-file .filename .ext {
+  display: inline !important;
+  white-space: normal !important;
+  overflow: visible !important;
+}
+.backup-file .file-preview .download { width: auto !important; white-space: nowrap; }
+.backup-workspace .app-inline-status-warning,
+.maintenance-banner .app-inline-status-warning {
+  color: #783f15;
+  border-color: #b56b28;
+  background: #fff7e8;
+}
+.maintenance-banner { padding: 0 20px !important; }
+@media (max-width: 760px) {
+  .backup-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .backup-workspace .backup-create { align-self: stretch; min-width: 0 !important; }
+}
 .settings-pane-host > .styler,
 .settings-pane-host > .settings-pane-host > .styler,
 .settings-card > .settings-card > .styler {

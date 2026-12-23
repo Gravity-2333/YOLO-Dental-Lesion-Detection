@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .text_utils import csv_safe_row, json_safe_value
+from .workspace_maintenance import persistent_write
 
 
 WINDOWS_RESERVED_NAMES = {
@@ -30,12 +31,14 @@ def safe_export_stem(name: str | Path | None, *, fallback: str = "image", max_ch
     return safe[:max_chars].rstrip(" ._") or fallback
 
 
+@persistent_write
 def ensure_export_dir(path: str | Path) -> Path:
     root = Path(path)
     root.mkdir(parents=True, exist_ok=True)
     return root
 
 
+@persistent_write
 def unique_export_root(base_dir: str | Path, prefix: str, stamp: str, stem: str | None = None) -> Path:
     base = ensure_export_dir(base_dir)
     name = f"{prefix}_{stamp}" if not stem else f"{prefix}_{stamp}_{safe_export_stem(stem)}"
@@ -55,6 +58,7 @@ def zip_path_for_root(root: str | Path) -> Path:
     return path / f"{path.name}.zip"
 
 
+@persistent_write
 def write_text_file(path: str | Path, content: str, *, encoding: str = "utf-8") -> Path:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -75,6 +79,7 @@ def write_json_file(path: str | Path, payload: Any) -> Path:
     )
 
 
+@persistent_write
 def write_csv_file(path: str | Path, fieldnames: list[str], rows: list[dict[str, Any]]) -> Path:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -104,6 +109,7 @@ def add_existing_file_to_zip(archive: zipfile.ZipFile, source_path: str | Path, 
     return True
 
 
+@persistent_write
 def create_zip_from_manifest(zip_path: str | Path, manifest: list[dict[str, str]]) -> tuple[Path, list[str]]:
     target = Path(zip_path)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -121,6 +127,7 @@ def create_zip_from_directory(zip_path: str | Path, payload_dir: str | Path) -> 
     return create_zip_from_manifest(zip_path, build_export_manifest(payload_dir))
 
 
+@persistent_write
 def cleanup_payload_dir(path: str | Path) -> None:
     target = Path(path)
     if target.exists():

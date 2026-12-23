@@ -4,7 +4,6 @@ from collections import Counter, deque
 from datetime import datetime
 import json
 from pathlib import Path
-from threading import RLock
 from typing import Any, Iterator
 from uuid import uuid4
 
@@ -12,10 +11,11 @@ from .settings_store import ensure_app_dirs, storage_root
 from .result_levels import enrich_detection_row, get_confidence_level, has_detection_payload, iter_detection_items, parse_confidence
 from .result_items import item_model_results, iter_model_result_items, model_result_detections, model_result_name, model_result_path
 from .text_utils import json_safe_value, text_value
+from .workspace_maintenance import PERSISTENCE_LOCK, persistent_write
 
 HISTORY_FILE_NAME = "检测历史.jsonl"
 HISTORY_TABLE_COLUMNS = ["检测时间", "图片名称", "检测数量", "涉及类别", "最高置信度", "关注等级", "模型", "记录ID"]
-_HISTORY_FILE_LOCK = RLock()
+_HISTORY_FILE_LOCK = PERSISTENCE_LOCK
 
 
 def history_dir(storage_dir: str | None = None) -> Path:
@@ -161,6 +161,7 @@ def _load_raw_records(storage_dir: str | None = None) -> list[dict[str, Any]]:
     return list(_iter_raw_records(storage_dir))
 
 
+@persistent_write
 def _write_records(records: list[dict[str, Any]], storage_dir: str | None = None) -> Path:
     with _HISTORY_FILE_LOCK:
         ensure_history_dir(storage_dir)
@@ -175,6 +176,7 @@ def _write_records(records: list[dict[str, Any]], storage_dir: str | None = None
         return path
 
 
+@persistent_write
 def append_history_records(
     batch_state: list[dict[str, Any]],
     storage_dir: str | None = None,
@@ -259,6 +261,7 @@ def load_history_record(
     return None
 
 
+@persistent_write
 def delete_history_record(
     record_id: str,
     storage_dir: str | None = None,
@@ -281,6 +284,7 @@ def delete_history_record(
         return True
 
 
+@persistent_write
 def clear_history_records(storage_dir: str | None = None, patient_id: str | None = None) -> Path:
     with _HISTORY_FILE_LOCK:
         if not patient_id:
@@ -293,6 +297,7 @@ def clear_history_records(storage_dir: str | None = None, patient_id: str | None
         return _write_records(kept, storage_dir)
 
 
+@persistent_write
 def update_history_report_paths(
     image_names: list[Any],
     report_path: str | Path,

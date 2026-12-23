@@ -8,6 +8,7 @@ from typing import Any
 
 from .workspace_models import DetectionTask, PatientProfile, ReportAsset, TaskStatus, UserAccount, UserRole
 from .workspace_store import RecordNotFoundError, WorkspaceStore
+from .workspace_maintenance import persistent_write
 
 PERSONAL_USER_ID = "personal-owner"
 PERSONAL_USERNAME = "local-owner"
@@ -25,6 +26,7 @@ class PersonalWorkspace:
         return self.store.database_path
 
 
+@persistent_write
 def ensure_personal_workspace(
     storage_dir: str | Path | None = None,
     *,
@@ -158,6 +160,7 @@ def restore_personal_patient(
     )
 
 
+@persistent_write
 def record_completed_detection(
     storage_dir: str | Path | None,
     patient_id: str | None,

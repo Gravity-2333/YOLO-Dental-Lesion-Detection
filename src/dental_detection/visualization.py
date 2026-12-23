@@ -9,8 +9,10 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+from .image_pixels import to_rgb8
 from .settings_store import ensure_app_dirs, export_dir
 from .result_levels import enrich_detection_row, iter_detection_items
+from .workspace_maintenance import persistent_write
 
 LABEL_FONT_SCALE = 2.0
 
@@ -32,17 +34,17 @@ def _safe_stem(name: str) -> str:
 
 def as_rgb_image(image: Any) -> Image.Image:
     if isinstance(image, Image.Image):
-        return ImageOps.exif_transpose(image).convert("RGB")
+        return to_rgb8(ImageOps.exif_transpose(image))
     if isinstance(image, (str, Path)):
         with Image.open(image) as img:
-            return ImageOps.exif_transpose(img).convert("RGB")
+            return to_rgb8(ImageOps.exif_transpose(img))
     array = np.asarray(image)
     if np.issubdtype(array.dtype, np.floating):
         array = np.nan_to_num(array, nan=0.0, posinf=255.0, neginf=0.0)
         if array.size and float(np.nanmax(array)) <= 1.0:
             array = array * 255.0
         array = np.clip(array, 0, 255).astype(np.uint8)
-    return Image.fromarray(array).convert("RGB")
+    return to_rgb8(Image.fromarray(array))
 
 
 def label_font_for_image(image_size: tuple[int, int]) -> ImageFont.ImageFont:
@@ -66,6 +68,7 @@ def label_font_for_image(image_size: tuple[int, int]) -> ImageFont.ImageFont:
         return ImageFont.load_default()
 
 
+@persistent_write
 def save_png_image(image: Any, path: str | Path) -> Path:
     output_path = Path(path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -73,6 +76,7 @@ def save_png_image(image: Any, path: str | Path) -> Path:
     return output_path
 
 
+@persistent_write
 def save_result_image(image: Image.Image, storage_dir: str, image_name: str) -> Path:
     storage_root = ensure_app_dirs(storage_dir)
     output_dir = export_dir(str(storage_root)) / "result_images"
@@ -98,6 +102,7 @@ def label_box_layout(
     pad_x: int = 4,
     pad_y: int = 3,
     gap: int = 6,
+    anchor_bottom: float | None = None,
 ) -> tuple[int, int, int, int, int, int]:
     """Return a label background and text origin clamped inside the image."""
     box_width = max(1, int(text_width) + pad_x * 2)
@@ -106,7 +111,7 @@ def label_box_layout(
     left = max(0, min(max_left, int(round(anchor_x))))
 
     above_top = int(round(anchor_y - box_height - gap))
-    below_top = int(round(anchor_y + gap))
+    below_top = int(round((anchor_y if anchor_bottom is None else anchor_bottom) + gap))
     if above_top >= 0:
         top = above_top
     elif below_top + box_height <= int(image_height):
@@ -119,6 +124,22 @@ def label_box_layout(
     right = min(max(0, int(image_width) - 1), left + box_width)
     bottom = min(max(0, int(image_height) - 1), top + box_height)
     return left, top, right, bottom, left + pad_x, top + pad_y
+
+
+def draw_detection_label(image: Image.Image, text: str, font: ImageFont.ImageFont,
+                         color: tuple[int, int, int], x1: float, y1: float, y2: float) -> None:
+    left, top, right, bottom = font.getbbox(text)
+    text_height = bottom - top
+    pad_x = max(4, round(text_height * 0.35))
+    pad_y = max(3, round(text_height * 0.25))
+    height = text_height + 2 * pad_y
+    with Image.new("RGB", (right - left + 2 * pad_x, height), color) as label:
+        ImageDraw.Draw(label).text((pad_x - left, pad_y - top), text, font=font, fill="white")
+        label.thumbnail(image.size, Image.Resampling.LANCZOS)
+        gap = max(1, round(max(6, text_height * 0.35) * label.height / height))
+        x, y, *_ = label_box_layout(image.width, image.height, x1, y1, label.width, label.height,
+                                    pad_x=0, pad_y=0, gap=gap, anchor_bottom=y2)
+        image.paste(label, (x, y))
 
 
 def draw_detections_with_filter(
@@ -158,23 +179,8 @@ def draw_detections_with_filter(
             continue
         color = colors.get(display_name, (245, 174, 45))
         draw.rectangle((x1, y1, x2, y2), outline=color, width=width)
-        text = f"{display_name} {row.get('confidence', '')}"
-        text_box = draw.textbbox((x1, y1), text, font=font)
-        text_w = text_box[2] - text_box[0]
-        text_h = text_box[3] - text_box[1]
-        label_left, label_top, label_right, label_bottom, text_x, text_y = label_box_layout(
-            base.width,
-            base.height,
-            x1,
-            y1,
-            text_w,
-            text_h,
-            pad_x=max(4, round(text_h * 0.35)),
-            pad_y=max(3, round(text_h * 0.25)),
-            gap=max(6, round(text_h * 0.35)),
-        )
-        draw.rectangle((label_left, label_top, label_right, label_bottom), fill=color)
-        draw.text((text_x, text_y), text, fill=(255, 255, 255), font=font)
+        text = f"{display_name} {row['confidence']}".rstrip()
+        draw_detection_label(annotated, text, font, color, x1, y1, y2)
     return annotated
 
 

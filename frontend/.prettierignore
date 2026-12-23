@@ -1,0 +1,7 @@
+node_modules
+dist
+src/shared/api/generated
+package-lock.json
+test-results
+playwright-report
+public/third-party-notices.txt

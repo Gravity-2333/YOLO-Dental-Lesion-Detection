@@ -93,14 +93,14 @@ def ai_advice_ready(settings: AiSettings) -> bool:
 AI_REQUEST_TIMEOUT = 30.0  # 秒，OpenAI-compatible API 请求超时
 
 
-def _client(settings: AiSettings, api_key: str) -> OpenAI:
+def _client(settings: AiSettings, api_key: str, *, max_retries: int = 1) -> OpenAI:
     from openai import OpenAI
 
     return OpenAI(
         base_url=normalize_base_url(settings.base_url),
         api_key=api_key,
         timeout=AI_REQUEST_TIMEOUT,
-        max_retries=1,
+        max_retries=max_retries,
     )
 
 
@@ -131,12 +131,14 @@ def chat_completion(
     messages: list[dict[str, str]],
     temperature: float = 0.2,
     max_tokens: int = 500,
+    *, request_retries: int = 1,
 ) -> str:
     ok, api_key, error = validate_ai_request(settings)
     if not ok:
         raise ValueError(error)
     try:
-        response = _client(settings, api_key).chat.completions.create(
+        client = _client(settings, api_key) if request_retries == 1 else _client(settings, api_key, max_retries=request_retries)
+        response = client.chat.completions.create(
             model=settings.model,
             messages=messages,
             temperature=temperature,

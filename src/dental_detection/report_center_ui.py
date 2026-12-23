@@ -23,6 +23,7 @@ from .record_views import dataframe_table_html
 from .settings_store import storage_root
 from .workspace_models import ReportAsset
 from .workspace_store import WorkspaceError
+from .workspace_maintenance import ui_persistent_write
 
 REPORT_TABLE_COLUMNS = ["生成时间", "文件名", "格式", "模型", "文件状态"]
 REPORT_TRASH_LABEL = "移入回收站"
@@ -311,6 +312,7 @@ def load_tab_report_center_file(
     return file_output
 
 
+@ui_persistent_write
 def trash_report_center_item(report_id: str, storage_dir: str, patient_id: str):
     if not str(report_id or "").strip():
         raise gr.Error("请先选择一条报告记录。")

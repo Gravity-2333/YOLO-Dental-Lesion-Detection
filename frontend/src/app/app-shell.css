@@ -1,0 +1,151 @@
+.app-shell {
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr);
+  min-height: 100dvh;
+}
+
+.desktop-rail {
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  padding: 0 var(--space-3);
+  overflow-y: auto;
+  background: var(--viewer-chrome);
+  color: var(--viewer-text);
+
+  --nav-label: var(--viewer-muted);
+  --nav-hover: var(--viewer-control);
+  --nav-current: var(--viewer-text);
+  --nav-bg: var(--viewer-control);
+
+  display: flex;
+  flex-direction: column;
+}
+
+.brand {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  min-height: 65px;
+  margin-bottom: var(--space-5);
+  padding-inline: var(--space-3);
+  font:
+    20px/1.5 'Songti SC',
+    SimSun,
+    serif;
+  letter-spacing: 0.05em;
+  border-bottom: 1px solid var(--viewer-border);
+}
+
+.brand:focus-visible {
+  outline-color: var(--viewer-text);
+  outline-offset: -3px;
+}
+
+.brand svg {
+  color: var(--viewer-muted);
+  flex: none;
+}
+
+.main-shell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.topbar {
+  min-height: 65px;
+  padding: 10px var(--space-8);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.topbar-start {
+  display: none;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+  flex: none;
+}
+
+.preview-band {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.preview-band svg {
+  flex: none;
+}
+
+.main-content {
+  padding: var(--space-6) var(--space-8);
+  width: 100%;
+  max-width: 1600px;
+  margin: 0 auto;
+  flex: 1;
+}
+
+.main-content:focus {
+  outline: none;
+}
+
+.app-footer {
+  color: var(--text-muted);
+  text-align: center;
+  padding: 0 20px 22px;
+  font-size: 14px;
+}
+
+@media (width <= 1000px) {
+  .app-shell {
+    grid-template-columns: 184px minmax(0, 1fr);
+  }
+
+  .desktop-rail {
+    padding-inline: var(--space-2);
+  }
+
+  .topbar,
+  .main-content {
+    padding-inline: var(--space-5);
+  }
+}
+
+@media (width <= 760px) {
+  .app-shell {
+    display: block;
+  }
+
+  .desktop-rail {
+    display: none;
+  }
+
+  .topbar-start {
+    display: flex;
+  }
+
+  .topbar {
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-4);
+    flex-wrap: wrap;
+  }
+
+  .preview-band {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .main-content {
+    padding: var(--space-4);
+  }
+}

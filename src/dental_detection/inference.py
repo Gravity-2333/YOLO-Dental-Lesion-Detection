@@ -8,10 +8,10 @@ from typing import Any
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageDraw
 
 from .runtime_paths import ensure_project_ultralytics_path
-from .visualization import as_rgb_image, label_box_layout, label_font_for_image
+from .visualization import as_rgb_image, draw_detection_label, label_font_for_image
 
 ensure_project_ultralytics_path()
 from ultralytics import YOLO
@@ -81,6 +81,9 @@ class DentalDetector:
     def __init__(self, model_path: str | Path):
         self.model_path = Path(model_path)
         self.model = YOLO(str(self.model_path))
+        # Exported backends initialize a predictor while reading names. Keep
+        # metadata discovery on CPU; predict() still uses its explicit device.
+        self.model.overrides["device"] = "cpu"
         self.names = self.model.names
         # Ultralytics model instances keep mutable prediction state and are not
         # safe to use concurrently across Gradio sessions.
@@ -104,7 +107,8 @@ class DentalDetector:
             model_array = original_array
         with self._predict_lock:
             results = self.model.predict(
-                source=model_array,
+                # Ultralytics expects BGR for NumPy sources. Keep stored images RGB.
+                source=cv2.cvtColor(model_array, cv2.COLOR_RGB2BGR),
                 conf=conf,
                 iou=iou,
                 imgsz=imgsz,
@@ -139,13 +143,8 @@ class DentalDetector:
         return detections
 
     @staticmethod
-    def _to_rgb_image(image: Image.Image | np.ndarray) -> Image.Image:
-        if isinstance(image, Image.Image):
-            return ImageOps.exif_transpose(image).convert("RGB")
-        if isinstance(image, (str, Path)):
-            with Image.open(image) as img:
-                return ImageOps.exif_transpose(img).convert("RGB")
-        return Image.fromarray(np.asarray(image)).convert("RGB")
+    def _to_rgb_image(image: Image.Image | np.ndarray | str | Path) -> Image.Image:
+        return as_rgb_image(image)
 
     @staticmethod
     def _draw_detections(image: Image.Image, detections: list[Detection]) -> Image.Image:
@@ -172,22 +171,7 @@ class DentalDetector:
             draw.rectangle((x1, y1, x2, y2), outline=color, width=width)
 
             text = f"{det.label} {det.confidence:.2f}"
-            text_box = draw.textbbox((x1, y1), text, font=font)
-            text_w = text_box[2] - text_box[0]
-            text_h = text_box[3] - text_box[1]
-            label_left, label_top, label_right, label_bottom, text_x, text_y = label_box_layout(
-                image.width,
-                image.height,
-                x1,
-                y1,
-                text_w,
-                text_h,
-                pad_x=max(4, round(text_h * 0.35)),
-                pad_y=max(3, round(text_h * 0.25)),
-                gap=max(6, round(text_h * 0.35)),
-            )
-            draw.rectangle((label_left, label_top, label_right, label_bottom), fill=color)
-            draw.text((text_x, text_y), text, fill=(255, 255, 255), font=font)
+            draw_detection_label(annotated, text, font, color, x1, y1, y2)
 
         return annotated
 

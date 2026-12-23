@@ -1,7 +1,11 @@
 from .runtime_paths import CUSTOM_ULTRALYTICS_PATH, PROJECT_ROOT, WORKSPACE_ROOT
 
+APP_VERSION = "0.3.0"
+
 MODEL_REGISTRY = {
     "YOLOv8m 原始结构": {
+        "model_id": "yolov8m-original",
+        "weights_sha256": "a60650a68cc7b179de19097085e5e25484ba262481f6b56282a6139c1275a946",
         "path": PROJECT_ROOT
         / "models"
         / "final_candidates"
@@ -18,6 +22,8 @@ MODEL_REGISTRY = {
         },
     },
     "YOLOv8m C2f-Faster-lite": {
+        "model_id": "yolov8m-faster-lite",
+        "weights_sha256": "05a1fbafd1fde4f02fff37e5a8cca6985785930dcdc0c53104466a7313323692",
         "path": PROJECT_ROOT
         / "models"
         / "final_candidates"

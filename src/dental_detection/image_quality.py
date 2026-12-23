@@ -136,3 +136,12 @@ def format_quality_text(result: ImageQualityResult) -> str:
             *[f"- {item}" for item in suggestions],
         ]
     )
+
+
+def quality_message(image) -> str:
+    if image is None:
+        return "等待上传图像"
+    try:
+        return format_quality_text(assess_image_quality_detail(image))
+    except Exception as exc:
+        return f"图像质量提示：质量评估失败，请确认图像格式是否正常。\n错误信息：{exc}"

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import json
 from pathlib import Path, PurePosixPath
@@ -11,6 +11,7 @@ from typing import Any
 from uuid import uuid4
 
 from .settings_store import ensure_app_dirs, storage_root
+from .workspace_maintenance import persistence_guard, persistent_write
 from .workspace_models import (
     DetectionTask,
     ImageAsset,
@@ -30,6 +31,10 @@ _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 
 class WorkspaceError(RuntimeError):
+    pass
+
+
+class LegacyWorkspaceIncompatible(WorkspaceError):
     pass
 
 
@@ -107,7 +112,35 @@ class WorkspaceStore:
         self.workspace_dir = self.root / WORKSPACE_DIR_NAME
         self.database_path = self.workspace_dir / WORKSPACE_DATABASE_NAME
 
+    def require_legacy_schema(self) -> None:
+        """Reject a newer or upgrading workspace before legacy setup writes anything."""
+        try:
+            (self.root / "workspace-upgrade-report.json").lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            raise LegacyWorkspaceIncompatible("这是新版升级副本。旧版请使用迁移前保留的数据目录。")
+        try:
+            self.database_path.lstat()
+        except FileNotFoundError:
+            return
+        try:
+            uri = self.database_path.resolve().as_uri() + "?mode=ro"
+            with closing(sqlite3.connect(uri, uri=True)) as connection:
+                has_history = connection.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'"
+                ).fetchone()
+                if not has_history:
+                    return
+                version = connection.execute("SELECT MAX(version) FROM schema_migrations").fetchone()[0]
+        except sqlite3.Error as exc:
+            raise LegacyWorkspaceIncompatible("无法核对工作区数据库版本。请确认旧版数据目录后重试。") from exc
+        if version is not None and version > SCHEMA_VERSION:
+            raise LegacyWorkspaceIncompatible("工作区数据库版本高于旧版支持范围。请使用迁移前保留的数据目录。")
+
+    @persistent_write
     def initialize(self) -> Path:
+        self.require_legacy_schema()
         ensure_app_dirs(str(self.root))
         self.workspace_dir.mkdir(parents=True, exist_ok=True)
         with self._connection() as connection:
@@ -139,6 +172,11 @@ class WorkspaceStore:
 
     @contextmanager
     def _connection(self) -> Iterator[sqlite3.Connection]:
+        with persistence_guard(write=True), self._unlocked_connection() as connection:
+            yield connection
+
+    @contextmanager
+    def _unlocked_connection(self) -> Iterator[sqlite3.Connection]:
         self.workspace_dir.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(self.database_path, timeout=10)
         connection.row_factory = sqlite3.Row

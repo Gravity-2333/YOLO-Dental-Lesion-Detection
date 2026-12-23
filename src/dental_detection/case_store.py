@@ -19,6 +19,7 @@ from .result_levels import (
     parse_confidence,
 )
 from .text_utils import text_value
+from .workspace_maintenance import persistent_write
 
 
 def _case_trash_dir(storage_dir: str) -> Path:
@@ -254,6 +255,7 @@ def load_case_record(
     return data
 
 
+@persistent_write
 def move_case_to_trash(
     storage_dir: str,
     file_name: str,
@@ -278,6 +280,7 @@ def move_case_to_trash(
     return target
 
 
+@persistent_write
 def export_case_report(
     storage_dir: str,
     file_name: str,

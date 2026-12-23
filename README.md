@@ -1,237 +1,208 @@
 # YOLO Dental Lesion Detection
 
-基于 YOLOv8 的牙齿病变目标区域识别项目。当前版本提供一个 Gradio 检测工作台，可上传单张或多张牙科影像，输出原图、实际入模图、检测结果图、检测框表格和辅助建议。
+基于 **Vue 3 + FastAPI + YOLOv8** 的牙齿病变辅助识别工作区，提供影像检测、人工复核、病例管理、报告导出和可选 AI 文字辅助功能。
 
-## 当前模型
+面向 Windows 单人单工作区使用，可在本机访问，也可由本人通过可信局域网的电脑、手机和平板访问。同一时间只有一个浏览器编辑会话，其余会话只读。授权设备共享工作区数据，不是多用户隔离系统。
 
-当前界面内置两个 YOLOv8m 候选模型：
+检测结果仅供辅助参考，不能替代专业牙科医生诊断。
 
-| 模型 | 用途 | 权重 |
+## 主要功能
+
+- **影像检测**：PNG/JPEG 单张或批量上传，每批最多 50 张；单模型、双模型对比及可选 CLAHE 增强；查看规范原图、实际入模图、检测结果图和检测明细。
+- **影像浏览**：缩放、滑动对比、桌面悬浮放大镜和类别显示筛选。双模型结果独立保存，不自动合并检测框。
+- **人工复核**：确认、改类、排除与恢复；电脑支持新增矩形、移动和调整大小，以及当前编辑会话内的撤销重做。草稿自动同步，正式结果通过“提交复核”保存，原始预测保持只读。
+- **患者与病例**：患者档案、病例保存与重开、筛选、任务历史、回收与恢复。重开病例读取已保存快照，不重新运行模型。
+- **报告与导出**：结果图、Word、ZIP 和批量报告；报告绑定对应结果版本，历史报告不自动覆盖。
+- **建议与对话**：本地建议及可选 AI 文字建议、版本化对话。AI 不接收牙片图片，连接和密钥由主机管理。
+- **偏好与维护**：检测、显示和对话偏好；主机工具提供备份、校验、恢复、模型登记及访问安全管理。
+
+手机和平板支持浏览、上传、检测、保存、下载和轻量复核；矩形新增、移动及大小调整限电脑使用。
+
+## 技术组成
+
+| 部分 | 技术 |
+| --- | --- |
+| 前端 | Vue 3、TypeScript、Vite、Vue Router、Pinia |
+| 界面与画布 | Reka UI、Lucide、Konva / vue-konva、自定义 CSS |
+| 后端 | FastAPI、Python 业务服务 |
+| 数据 | SQLite、工作区内的影像及报告文件 |
+| 推理 | PyTorch、YOLOv8、自定义模型运行库 |
+
+前端构建后由 Python 服务同源提供页面与 API。日常使用不需要启动 Node.js 或 Vite 开发服务器。
+
+## 模型与识别类别
+
+| 模型 | 用途 | 权重路径 |
 | --- | --- | --- |
-| YOLOv8m 原始结构 | 兼容模型，适合基础检测和效果对比 | `models/final_candidates/yolov8m_1280_full/weights/best.pt` |
-| YOLOv8m C2f-Faster-lite | 默认优化模型，适合常规检测 | `models/final_candidates/yolov8m_c2f_faster_lite_1280_full/weights/best.pt` |
+| YOLOv8m C2f-Faster-lite | 默认优化模型 | `models/final_candidates/yolov8m_c2f_faster_lite_1280_full/weights/best.pt` |
+| YOLOv8m 原始结构 | 基础检测与对比 | `models/final_candidates/yolov8m_1280_full/weights/best.pt` |
 
-界面支持单模型检测、双模型对比选项、批量图片逐张查看，以及低对比度牙片的可选 CLAHE 增强推理。
+识别类别为 `Caries`（龋齿）、`Periapical_Lesion`（根尖周病变）、`Impacted`（阻生牙）。
 
-类别：
+优化模型依赖配套自定义运行库，部署时保留兄弟目录 `../yolov8-train`。当前固定运行库提交为 `0970a7f5064f8f023209aacfcaa7864aa9e23ba9`；源码来源为 [Gravity-2333/yolov8-train](https://github.com/Gravity-2333/yolov8-train)。不要以任意版本的同名包替换配套源码。模型权重需另行准备，不能假定源码仓库包含全部权重。
 
-```text
-0: Caries
-1: Periapical_Lesion
-2: Impacted
-```
+## 环境准备
 
-`YOLOv8m C2f-Faster-lite` 权重依赖自定义 `C2fFasterLite` 模块。应用会优先加载同级工作区中的 `../yolov8-train` 源码，因此在当前目录结构下可以直接运行。
+在项目根目录打开 PowerShell。当前环境基线：
 
-## 模型选择与部署
+- Windows x64，Python 3.10.20。
+- Node.js 24.14.0、npm 11.12.1；兼容范围以 `frontend/package.json` 为准。
+- Python 依赖使用 `requirements-api-win-cu121.lock`，前端使用 `frontend/package-lock.json`。
+- CPU 可执行检测，兼容的 NVIDIA GPU 可加速。当前 Python 锁文件包含 CUDA 12.1 构建的 PyTorch，不是独立的 CPU 精简依赖集。
 
-普通使用保持默认优化模型即可。如需兼容不同运行环境或比较模型效果，可以在设置页切换为原始结构模型或启用对比模式。
-
-设置页的高级模型路径默认只显示推荐模型，避免误选 `last.pt`、预训练权重或早期实验权重。仅在维护或复现实验时勾选“显示高级模型 / 实验权重”。
-
-如果迁移项目到其他机器，优化模型需要同时保留同级目录：
-
-```text
-../yolov8-train
-```
-
-若该目录缺失，请使用原始结构兼容模型，或补齐自定义模块后再启用优化模型。
-
-## 环境
-
-推荐使用已有的 `yolo` mamba 环境：
+新建环境示例（先确认 `python` 指向上述 Python 版本）：
 
 ```powershell
-mamba activate yolo
-python -m pip install -r requirements.txt
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-api-win-cu121.lock
+.\.venv\Scripts\python.exe -m pip check
 ```
 
-## 启动 Gradio
+以下示例沿用 `.venv`。已有可用环境时，将解释器路径替换为实际路径即可。每步成功后再执行下一步。
 
-推荐直接使用项目脚本：
+## 首次配置与构建
+
+### 1. 构建业务前端
 
 ```powershell
-.\start_project.bat
+.\scripts\build_frontend.ps1 -Python '.\.venv\Scripts\python.exe'
 ```
 
-脚本会先检查当前端口上是否已有本项目进程；如果已有，会先自动关闭再重新启动。参数集中在 `scripts/project_config.bat`，可在其中修改端口、地址、mamba 环境名或 Python 路径。
+脚本依次安装锁定前端依赖、导出 API 契约、生成类型、执行类型检查、构建并校验产物。输出目录为 `frontend/dist`。已安装匹配依赖时，可加 `-SkipInstall` 跳过安装。
 
-关闭项目：
+业务构建使用 `npm run build:application`；普通 `npm run build` 生成布局预览，不能用于正式业务启动。修改前端源码后需重新构建，已有 `dist` 不会自动更新。
+
+### 2. 设置访问密码
+
+在主机交互式终端执行，按提示输入至少 12 字符的密码：
 
 ```powershell
-.\stop_project.bat
+.\.venv\Scripts\python.exe scripts/setup_access_password.py
 ```
 
-关闭脚本会先检查是否存在可关闭的项目进程，存在时才执行关闭。
+首次配置自动生成工作区所有者身份。已配置密码时无需重复执行，此工具不会覆盖已有配置。
 
-也可以手动启动：
+### 3. 初始化空白工作区
+
+选择父目录已存在、目标目录尚不存在的绝对路径，例如先自行准备 `D:\Dental`：
 
 ```powershell
-mamba activate yolo
-python app.py
+.\.venv\Scripts\python.exe scripts/initialize_workspace.py --target 'D:\Dental\workspace-v13'
 ```
 
-默认访问：
+初始化创建 v13 工作区。已有工作区无需重复初始化；启动不会自动升级数据库。工作区所有者须与主机密码配置一致。
 
-```text
-http://127.0.0.1:7860
-```
+## 启动与停止
 
-## 部署边界
-
-当前默认配置面向本机单用户使用，只监听 `127.0.0.1`。如需提供给局域网或公网中的多名用户，应先补充身份认证、用户数据隔离、HTTPS 和访问日志，不要直接暴露当前 Gradio 端口。处理真实病例影像前还应明确数据留存周期，并避免在病例编号和备注中写入不必要的身份信息。
-
-## 前端功能
-
-- 单张图片拖拽上传后，可再次拖拽新图片直接替换原图片。
-- 批量上传多张图片后，可在下拉列表中逐张查看原始上传图、实际送入模型的图、检测结果图和检测框表格。
-- 默认推理只做 EXIF 方向修正、RGB 转换和 `numpy.uint8` 格式化，不强制增强。
-- 可勾选“CLAHE 增强”，对低对比度影像进行灰度、轻微高斯模糊和局部直方图均衡后再送入 YOLO。
-- 检测框表格包含类别、中文名称、置信度、关注等级、图像区域、置信度解释和坐标字段。
-- 上传图片后会显示轻量图像质量提示，包括尺寸、亮度、对比度和可能的低质量输入风险；该提示只用于提醒，不会改变默认推理图像。
-- 检测完成后可导出当前单图报告 ZIP，包含 `report.html`、三张结果图、检测表 CSV/JSON、建议文本和摘要文本。
-- “病例记录”页可把当前检测摘要、检测框和建议保存为病例记录 JSON；默认不保存原始牙片图片。
-
-## AI 建议与对话
-
-- AI 功能关闭时，界面根据检测类别、数量、置信度和框位置生成内置默认建议。
-- AI 接口默认使用 DeepSeek OpenAI-compatible 配置：`https://api.deepseek.com/v1`、`deepseek-chat`、环境变量名 `DEEPSEEK_API_KEY`。
-- AI 功能开启时，使用 OpenAI-compatible Chat Completions 协议，固定调用 `/v1/chat/completions`。
-- 第一版请求字段只使用 `model`、`messages`、`temperature`、`max_tokens`，不使用 Responses API、tools、function calling、reasoning 或持久化接口字段。
-- 测试接口按钮发送极小请求：`请只回复 OK`、`temperature=0`、`max_tokens=8`。
-- 第一版不会把牙片图片发送给 AI，只发送检测类别、数量、置信度、检测框位置和安全提示词。
-- AI 建议和内置建议均为辅助参考，不能替代专业牙科医生诊断；不输出最终诊断、不提供处方、不提供具体药物剂量。
-
-## 本地配置和记录
-
-- 用户配置和对话记录保存在用户目录下的 `YOLO-Dental-Lesion-Detection` 文件夹中。
-- 默认对话目录为 `Path.home() / "YOLO-Dental-Lesion-Detection" / "conversations"`。
-- 批量导出、单图报告和病例记录默认分别保存在同一数据根目录下的 `exports/`、`reports/`、`cases/`。
-- 环境变量模式下，API Key 输入框填写环境变量名，配置文件只保存环境变量名。
-- 直接 Key 值模式下，默认不保存真实 Key；只有勾选“保存 API Key 到本地配置”时才写入用户目录配置文件。
-- 公网 HTTPS API 地址缺少 Key 时不会发起请求；本地或局域网接口允许空 Key 或占位 Key。
-
-## 用户数据工作区
-
-应用启动时会在当前数据根目录的 `workspace/workspace.sqlite3` 初始化个人隐私工作区。第一版工作区建立以下五类核心数据对象：
-
-- 用户账户：数据所有者以及后续医生、助理等角色。
-- 患者档案：归属于明确的数据所有者。
-- 检测任务：记录模型、参数、执行状态和结构化结果摘要。
-- 影像记录：只保存私有相对存储键、文件摘要和元数据清理状态，不接受任意绝对路径。
-- 报告记录：关联患者、检测任务、模型版本和私有存储键。
-
-所有仓储读取都必须同时携带所有者 ID，跨用户访问统一返回“记录不存在”，避免泄露其他用户的数据是否存在。当前 Gradio 界面会自动初始化一个本机所有者和“本人”档案；后续多人接口可复用同一数据模型并替换身份认证层。
-
-检测工作台可选择当前患者档案，“病例记录”页可创建新的个人或家庭档案。切换档案时会立即清除当前上传影像、检测结果、病例输入和对话状态，避免把上一位患者的内容带入新档案。病例与检测历史会按当前患者过滤，读取、导出、删除和清空操作也会校验患者归属。每次单图或批量检测都会写入对应患者的检测任务；新保存的病例 JSON 同时记录患者 ID 和任务 ID，旧版未关联档案的病例自动归入“本人”。
-
-工作台提供“清空会话”操作，可同时移除单图、批量上传、检测结果、对话状态和未保存的病例输入。单图 Word 与 ZIP 报告导出后会写入工作区报告记录，并关联当前患者、检测任务、模型版本和数据目录内的私有相对路径。
-
-“检测历史”页提供报告中心，可按当前患者查看已生成报告、确认文件状态并直接下载。删除操作会把仍存在的报告文件移动到数据目录下的 `reports_trash/`，同时移除工作区索引；文件已丢失时也可以清理失效记录。
-
-患者档案支持修改名称和可选编号，也可以归档后从所有检测、病例和历史选择器中隐藏，并在需要时恢复。默认“本人”档案受到保护，不能归档，确保个人模式始终保留一个可用档案；归档不会删除病例、历史、任务或报告。
-
-## 检查模型
+在项目根目录启动：
 
 ```powershell
-mamba activate yolo
-python scripts/check_model.py
+.\start_project.bat -Workspace 'D:\Dental\workspace-v13' -Python '.\.venv\Scripts\python.exe'
 ```
 
-## 展示前检查
+默认使用 `frontend/dist`，监听本机 `127.0.0.1:8007`。打开 [本机工作区](http://127.0.0.1:8007)，输入访问密码登录。启动前会检查工作区、前端产物、模型和端口；检查失败时先处理输出的问题。
 
-发布或交付前可运行一键检查：
+可用 `-Port` 指定端口，或用 `-FrontendDist` 指定已构建的业务前端目录。登录后默认只读，需要修改时点击“获取编辑权限”。
+
+在另一个终端请求正常停止：
 
 ```powershell
-python scripts/pre_demo_check.py
+.\stop_project.bat -Workspace 'D:\Dental\workspace-v13' -Python '.\.venv\Scripts\python.exe'
 ```
 
-如需同时生成截图回归：
+停止命令使用实际运行的工作区目录。请求受理不等于已经退出，应等待启动终端退出和端口释放；正在执行的后台任务可能需要先安全结束。
+
+## 基本使用流程
+
+1. 登录后获取编辑权限，在检测工作台新建或选择患者。
+2. 选择模型与参数，上传 PNG/JPEG，点击“开始检测”。
+3. 查看任务状态、影像和结果明细；批量任务逐张处理。
+4. 按需保存病例，或进入“复核此模型”修改结果并提交复核。
+5. 导出对应版本的结果图、Word 或 ZIP，在病例档案中查看病例、报告与历史。
+
+自动保存完整病例默认关闭；人工复核草稿的自动同步不等于正式提交。存在草稿时，按页面提示提交复核或明确选择导出已有正式版本。
+
+## 局域网访问
+
+电脑运行服务，手机和平板用浏览器访问同一工作区。先停止本机实例，再以实际网卡地址启动，避免同一工作区同时运行多个服务。
+
+下面的 IP 和来源地址只是示例，需替换为实际值：
 
 ```powershell
-python scripts/pre_demo_check.py --with-screenshots --screenshot-output outputs/ui-regression
+.\scripts\start_workbench.ps1 `
+  -Workspace 'D:\Dental\workspace-v13' `
+  -Python '.\.venv\Scripts\python.exe' `
+  -Port 8007 `
+  -LanAddress '192.168.1.20' `
+  -AllowedClients @('192.168.1.20/32', '192.168.1.21/32')
 ```
 
-该检查会先运行 `tests/` 中的模块化单元测试，再执行模型、兼容回归和综合检查。
+电脑与设备均打开 `http://电脑IP:8007`，手机中的 `127.0.0.1` 不指向电脑。设备须能互相访问，Windows 防火墙需允许指定可信网络内的服务连接。
 
-也可以只检查新抽离的 helper：
+当前采用局域网 HTTP，无需安装客户端或证书；HTTP 不加密传输，仅用于可信网络。项目不提供公网部署。访问密码不等于编辑权限，接管编辑后原会话转为只读。
+
+## 数据与备份
+
+- 工作区由 `-Workspace` 显式指定，保存数据库、影像、病例、草稿、报告和对话等数据。
+- 主机密码配置位于用户目录下的 `YOLO-Dental-Lesion-Detection/security/password.json`，保存密码哈希，不属于工作区备份。
+- 病例、报告等回收操作使用应用回收站；永久清理由主机维护流程处理，不自动定期删除。
+- 备份包含业务数据与必要偏好，不包含模型、运行环境、API 密钥、访问密码或登录会话。
+- 恢复只写入不存在的新目录，不覆盖合并当前工作区。恢复校验与切换后按提示重启。
+
+运行中可通过主机工具创建备份：
 
 ```powershell
-python scripts/check_model_ui_helpers.py
-python scripts/check_export_helpers.py
+.\.venv\Scripts\python.exe scripts/host_maintenance.py --workspace 'D:\Dental\workspace-v13' backup
 ```
 
-## UI 截图回归
-
-启动服务后，可运行正式截图脚本生成回归截图：
-
-```powershell
-mamba activate yolo
-python scripts/capture_ui_screenshots.py --output outputs/ui-regression
-```
-
-默认访问 `http://127.0.0.1:7860`。如需指定地址：
-
-```powershell
-python scripts/capture_ui_screenshots.py --base-url http://127.0.0.1:7860 --output outputs/ui-regression
-```
-
-## 前端样式开发
-
-运行时样式由 `src/dental_detection/ui_assets.py` 按固定顺序加载，样式文件位于 `assets/styles/`：
-
-```text
-00-tokens.css       颜色、间距、圆角和阴影设计变量
-10-foundation.css   页面基础样式、标题和主导航
-20-layout.css       工作台、卡片和页面区域布局
-30-components.css   模型卡片、按钮、表格、输入控件等组件
-40-responsive.css   桌面/移动端响应式规则
-50-utilities.css    Gradio 兼容修正、状态和辅助效果
-```
-
-调整整体风格时优先修改设计变量；新增组件样式放入 `30-components.css`，不要继续向兼容入口 `assets/workbench.css` 堆叠规则。
-
-## 代码模块约定
-
-- `settings_store.py` 只负责本地设置、应用目录和存储迁移。
-- `ai_client.py` 只负责 OpenAI-compatible 地址、鉴权和请求。
-- `advice.py` 负责检测结果提示词和离线建议。
-- `conversation_store.py` 负责对话记录持久化。
-- `assistant.py` 是旧导入路径的兼容入口；新增代码应直接导入上述职责模块。
-- `ui_contracts.py` 定义 Gradio 主流程输出顺序，新增或删除公共输出时必须同步更新契约和测试。
-- `ui_content.py` 集中维护页面标题、说明和安全文案，`ui_constants.py` 保存模型模式与检测表字段契约。
-- `ui_workbench_page.py` 独立构建上传、推理参数、结果和导出区域，并以具名组件集合连接检测流程。
-- `ui_settings_page.py` 独立构建设置页并通过具名组件集合暴露事件绑定，避免在 `app.py` 中依赖脆弱的位置顺序。
-- `gradio_files.py` 集中管理导出文件白名单、下载组件状态和存储目录校验。
-- `workspace_models.py` 定义用户、患者、任务、影像和报告对象；`workspace_store.py` 负责 SQLite 迁移和所有者隔离查询。
-- `personal_workspace.py` 初始化单机个人隐私模式，后续多人版本通过认证层映射到同一工作区模型。
-- `patient_profile_ui.py` 封装患者档案创建、同步、修改、归档与恢复回调，避免继续扩大 `app.py` 的页面编排职责。
-- `report_center_ui.py` 负责患者报告列表、下载状态、归属校验和回收站操作。
+其他维护命令及参数可通过 `scripts/host_maintenance.py --help` 查看。
 
 ## 项目结构
 
 ```text
-assets/examples/              示例图片
-assets/styles/                模块化前端样式
-data/                         数据集配置和本地数据占位
-docs/文档索引.md              项目文档索引
-docs/项目进度/                AI 协作进度、任务总结和优化变更日志
-docs/修复记录/                Bug 清单、修复记录和完整修复总结
-docs/界面优化/                前端界面、按钮对齐、字体和下拉框优化记录
-docs/数据集审计/              数据集审计报告和摘要
-docs/协作规范/                Git、分支和协作规范
-docs/归档资料/                旧版目录树和历史资料
-experiments/                  历史训练或试跑输出
-models/dental_detect_12/      当前牙科检测模型及训练结果
-models/final_candidates/      YOLOv8m 最终候选模型权重和训练记录
-models/configs/               自定义模型 yaml 备份
-models/pretrained/            YOLO 官方预训练权重
-scripts/                      工具脚本
-src/dental_detection/         推理核心代码
-tests/                        可独立运行的标准库单元测试
-app.py                        Gradio Web 应用入口
+frontend/
+  src/app/                  应用入口、路由、整体布局
+  src/pages/                页面组合
+  src/features/             检测、复核、病例、报告、对话与设置
+  src/shared/               API 客户端、公共组件和工具
+  src/styles/               设计变量与基础样式
+  dist/                     业务前端构建产物
+src/dental_detection/
+  api/                      FastAPI 入口与路由
+  schemas/                  接口数据结构
+  services/                 业务服务
+  *.py                      推理、存储、复核、备份与主机管理
+models/                     模型权重与配置
+scripts/                    构建、启停、预检与维护工具
+tests/                      Python 测试
+assets/                     示例与静态素材
+docs/api/                   OpenAPI 契约
+docs/项目计划/              设计、实施与验收记录
+start_project.bat           启动入口
+stop_project.bat            停止入口
 ```
 
-## 说明
+## 开发检查与验证范围
 
-`data/dental_lesion.yaml` 是后续训练用的数据集配置模板。真实牙科图片和标签默认不提交到 Git，以避免数据体积和隐私问题。
+前端静态检查：
+
+```powershell
+cd frontend
+npm run typecheck
+npm run lint
+npm run lint:css
+npm run lint:imports
+```
+
+行为测试按项目验收清单选择明确用例，不默认全目录执行。例如，在 `frontend` 中运行 `npm run test:select -- CI03 CI42`，检查检测工作台和设置交互；测试使用隔离数据，不使用真实病例。
+
+项目已有本机模型、业务流程和浏览器验证记录，但不代表全部设备或全部场景均已验收。全新 Windows 安装、手机和平板实机联测、正式工作区副本试用当前仍为暂跳过、未执行。截图中的窄屏模拟不能替代实机验证。
+
+## 项目文档
+
+- [SPEC.md](SPEC.md)：产品目标、边界与验收标准。
+- [实施计划](docs/项目计划/实施计划.md)：阶段任务与当前进度。
+- [架构与数据契约](docs/项目计划/架构与数据契约.md)：数据、接口与状态约定。
+- [界面与部署验收](docs/项目计划/界面与部署验收.md)：界面和部署检查要求。
+- [LOG-INDEX.md](LOG-INDEX.md)：施工记录索引；详细过程见 [LOG.md](LOG.md)。
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)：第三方依赖与许可说明。

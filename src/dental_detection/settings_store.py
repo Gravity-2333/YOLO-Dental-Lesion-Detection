@@ -20,6 +20,7 @@ from .ai_defaults import (
     LEGACY_TITLE_GENERATION_PROMPTS,
 )
 from .config import DEFAULT_MODEL_PATH, PROJECT_ROOT
+from .workspace_maintenance import persistence_guard, persistent_write
 
 APP_DIR_NAME = "YOLO-Dental-Lesion-Detection"
 
@@ -119,6 +120,7 @@ def history_dir(storage_dir: str | None = None) -> Path:
     return storage_root(storage_dir) / "history"
 
 
+@persistent_write
 def ensure_app_dirs(storage_dir: str | None = None) -> Path:
     APP_HOME.mkdir(parents=True, exist_ok=True)
     root = storage_root(storage_dir)
@@ -235,12 +237,12 @@ def _load_settings_unlocked() -> AiSettings:
 
 
 def load_settings() -> AiSettings:
-    with _SETTINGS_FILE_LOCK:
+    with persistence_guard(), _SETTINGS_FILE_LOCK:
         return _load_settings_unlocked()
 
 
 def save_settings(settings: AiSettings, *, migrate_data: bool = True) -> Path:
-    with _SETTINGS_FILE_LOCK:
+    with persistence_guard(write=True), _SETTINGS_FILE_LOCK:
         return _save_settings_unlocked(settings, migrate_data=migrate_data)
 
 
@@ -324,6 +326,7 @@ def _managed_data_target(source: Path, new_root: Path) -> Path | None:
     return new_root / name
 
 
+@persistent_write
 def migrate_storage(old_storage_dir: str | None, new_storage_dir: str | None) -> None:
     old_root = storage_root(old_storage_dir).resolve()
     new_root = storage_root(new_storage_dir).resolve()

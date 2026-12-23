@@ -1,0 +1,6 @@
+# P1 API additions to the immutable P0 environment baseline.
+-r requirements-p0-win-cu121.lock
+argon2-cffi==25.1.0
+argon2-cffi-bindings==26.1.0
+cffi==2.0.0
+pycparser==3.0

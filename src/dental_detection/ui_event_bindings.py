@@ -10,6 +10,7 @@ from .ui_events import (
     bind_model_and_storage_events,
     bind_workspace_events,
     bind_review_events,
+    bind_backup_events,
 )
 
 
@@ -23,6 +24,7 @@ def event_binding_source(build_app) -> str:
             textwrap.indent(inspect.getsource(bind_model_and_storage_events), "    "),
             textwrap.indent(inspect.getsource(bind_export_and_record_events), "    "),
             textwrap.indent(inspect.getsource(bind_review_events), "    "),
+            textwrap.indent(inspect.getsource(bind_backup_events), "    "),
         )
     )
     return re.sub(r"\b[hc]\.", "", source)

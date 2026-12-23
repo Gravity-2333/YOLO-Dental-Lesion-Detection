@@ -1,0 +1,6 @@
+<script setup lang="ts">
+defineProps<{ empty: boolean }>();
+defineEmits<{ open: [name: string] }>();
+const records=[{id:'023',patient:'示例档案 A',date:'今天 08:56',progress:'6 / 6',state:'已复核'},{id:'022',patient:'示例档案 B',date:'昨天 16:20',progress:'0 / 4',state:'待复核'},{id:'021',patient:'示例档案 A',date:'昨天 10:35',progress:'—',state:'原始结果'}];
+</script>
+<template><section class="records"><div class="section-heading"><h2>最近记录</h2><button class="text-button" @click="$emit('open','病例档案')">查看全部</button></div><div v-if="empty" class="empty-records"><span>还没有检测记录</span><p>完成第一次检测后，记录会出现在这里。</p></div><div v-else class="record-table"><div class="record-columns"><span>病例</span><span>最近更新</span><span>确认进度</span><span>状态</span><span></span></div><button v-for="record in records" :key="record.id" class="record-row" @click="$emit('open',`示例病例 ${record.id}`)"><span class="record-name">病例 {{ record.id }}<small>{{ record.patient }} · 全景影像</small></span><span class="record-date">{{ record.date }}</span><span class="record-fraction">{{ record.progress }}</span><span class="record-state" :class="{pending:record.state==='待复核'}">{{ record.state }}</span><span class="record-open">查看</span></button></div></section></template>

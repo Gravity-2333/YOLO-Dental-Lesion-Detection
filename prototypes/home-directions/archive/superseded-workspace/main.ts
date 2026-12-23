@@ -1,0 +1,12 @@
+import { createApp } from "vue";
+import App from "./App.vue";
+import "./style.css";
+import "./enamel.css";
+import "./studio.css";
+import "./refinement.css";
+import "./precision.css";
+import "./focus.css";
+import "./type.css";
+import "./task.css";
+import "./clarity.css";
+createApp(App).mount("#app");
